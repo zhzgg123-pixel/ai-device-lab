@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PromoCart Checkout Demo</title>
+  <style>
+    :root { --bg:#f5f6f8; --card:#fff; --ink:#172026; --muted:#5c6670; --accent:#2563eb; --line:#e3e7ed; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); padding:16px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; max-width:420px; margin:0 auto; }
+    h1 { font-size:18px; margin:0 0 6px; }
+    .sub { font-size:12px; color:var(--muted); margin:0 0 14px; }
+    .row { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; }
+    .row:last-of-type { border-bottom:none; }
+    .toggle { display:flex; gap:8px; margin:12px 0; }
+    .toggle button { flex:1; padding:8px; border-radius:8px; border:1px solid var(--line); background:#fff; cursor:pointer; font-weight:600; }
+    .toggle button.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+    .price { font-weight:700; font-variant-numeric:tabular-nums; }
+    .badge { display:inline-block; padding:2px 8px; border-radius:99px; background:#eef2ff; color:#3730a3; font-size:11px; margin-left:6px; }
+    .actions { display:flex; gap:8px; margin-top:14px; }
+    .actions button { flex:1; padding:10px; border-radius:10px; border:1px solid var(--line); background:#f8fafc; cursor:pointer; font-weight:600; }
+    .primary { background:var(--accent) !important; color:#fff; border-color:var(--accent) !important; }
+    #status { margin-top:10px; font-size:12px; color:var(--muted); min-height:18px; }
+  </style>
+</head>
+<body>
+  <main class="card" id="app">
+    <h1>PromoCart Checkout <span class="badge" id="release">demo-v1</span></h1>
+    <p class="sub">Generic checkout demo target (read-only quote verification, no live payment).</p>
+    <div class="toggle" role="group" aria-label="Payment mode">
+      <button id="btn-solo" type="button">Solo Pay</button>
+      <button id="btn-split" type="button">Split Pay (2x)</button>
+    </div>
+    <div class="row"><span>Unit price</span><span class="price" id="unit">-</span></div>
+    <div class="row"><span>Personal coupon</span><span class="price" id="coupon">-</span></div>
+    <div class="row"><span>Your payable</span><span class="price" id="owner">-</span></div>
+    <div class="row" id="partner-row"><span>Partner payable</span><span class="price" id="partner">-</span></div>
+    <div class="actions">
+      <button id="btn-reenter" type="button">Leave &amp; Re-enter</button>
+      <button class="primary" id="btn-refresh" type="button">Refresh Quote</button>
+    </div>
+    <div id="status">Ready</div>
+  </main>
+  <script>
+    const q = new URLSearchParams(location.search);
+    const state = {
+      release: q.get('release') || 'demo-v1',
+      mode: q.get('mode') || 'solo',
+      unitFen: Number(q.get('unitFen') || 2000),
+      couponFen: Number(q.get('couponFen') || 0),
+    };
+    const fmt = fen => (fen / 100).toFixed(2);
+    function compute(mode) {
+      const coupon = Math.min(state.couponFen, state.unitFen);
+      const owner = Math.max(0, state.unitFen - coupon);
+      let partner = null;
+      if (mode === 'split') {
+        partner = (state.release === 'demo-v1-bug' && state.unitFen === 0) ? 9800 : state.unitFen;
+      }
+      return { coupon, owner, partner };
+    }
+    function render(label = 'Quote loaded') {
+      const r = compute(state.mode);
+      document.getElementById('release').textContent = state.release;
+      document.getElementById('unit').textContent = fmt(state.unitFen);
+      document.getElementById('coupon').textContent = '-' + fmt(r.coupon);
+      document.getElementById('owner').textContent = fmt(r.owner);
+      const pRow = document.getElementById('partner-row');
+      pRow.style.display = state.mode === 'split' ? 'flex' : 'none';
+      document.getElementById('partner').textContent = r.partner === null ? '-' : fmt(r.partner);
+      document.getElementById('btn-solo').classList.toggle('active', state.mode === 'solo');
+      document.getElementById('btn-split').classList.toggle('active', state.mode === 'split');
+      document.getElementById('status').textContent = label;
+      window.__PROMOCART__ = { ...state, ...r };
+    }
+    document.getElementById('btn-solo').onclick = () => { state.mode = 'solo'; render('Switched to solo pay'); };
+    document.getElementById('btn-split').onclick = () => { state.mode = 'split'; render('Switched to split pay'); };
+    document.getElementById('btn-refresh').onclick = () => render('Quote refreshed');
+    document.getElementById('btn-reenter').onclick = () => {
+      render('Left checkout...');
+      setTimeout(() => render('Re-entered checkout'), 120);
+    };
+    render('Initial quote ready');
+  </script>
+</body>
+</html>

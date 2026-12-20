@@ -1,0 +1,214 @@
+<script setup>
+import { computed, onMounted, ref } from 'vue'
+import { useHarmonyPreview } from './useHarmonyPreview.js'
+
+const home = ref(null)
+const selectedTarget = ref('target-demo-v1')
+const selectedDevices = ref(['android', 'harmony', 'ios'])
+const taskTitle = ref('Verify PromoCart quote & coupon flow')
+const activeTask = ref(null)
+const error = ref('')
+const busy = ref(false)
+const canPreview = computed(() => Boolean(home.value?.previewConfigured && home.value?.user?.id === 'local'))
+const preview = useHarmonyPreview(canPreview)
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: { 'Content-Type': 'application/json', 'X-Lab': '1', ...(opts.headers || {}) },
+  })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    throw new Error(body.detail || `HTTP ${res.status}`)
+  }
+  return res.json()
+}
+
+async function signInTicket() {
+  const m = location.hash.match(/ticket=([^&]+)/)
+  if (!m) return
+  await api('/api/login', { method: 'POST', body: JSON.stringify({ ticket: decodeURIComponent(m[1]) }) })
+  history.replaceState(null, '', location.pathname)
+}
+
+async function loadHome() {
+  try {
+    home.value = await api('/api/home')
+    error.value = ''
+  } catch (e) {
+    error.value = e.message
+  }
+}
+
+async function submitTask() {
+  busy.value = true
+  error.value = ''
+  try {
+    const { id } = await api('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify({
+        target: selectedTarget.value,
+        devices: selectedDevices.value,
+        title: taskTitle.value,
+      }),
+    })
+    await loadHome()
+    await openTask(id)
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    busy.value = false
+  }
+}
+
+async function openTask(id) {
+  activeTask.value = await api(`/api/tasks/${id}`)
+  if (activeTask.value.task.status === 'running') {
+    setTimeout(() => openTask(id), 1200)
+  }
+}
+
+function toggleDevice(id) {
+  selectedDevices.value = selectedDevices.value.includes(id)
+    ? selectedDevices.value.filter(x => x !== id)
+    : [...selectedDevices.value, id]
+}
+
+onMounted(async () => {
+  await signInTicket().catch(e => { error.value = e.message })
+  await loadHome()
+})
+</script>
+
+<template>
+  <div class="shell">
+    <header class="topbar">
+      <div>
+        <h1>AI Device Lab</h1>
+        <p class="muted">Multi-device QA workbench · Dual-model review · Live HarmonyOS preview</p>
+      </div>
+      <div class="pill" v-if="home">{{ home.user?.name }}</div>
+    </header>
+
+    <div v-if="error" class="alert">{{ error }}</div>
+
+    <main v-if="home" class="grid">
+      <section class="panel">
+        <h2>Device Slots &amp; Physical Status</h2>
+        <div class="devices">
+          <div class="device-card" v-for="d in home.devices" :key="d.id">
+            <div class="row">
+              <strong>{{ d.label }}</strong>
+              <span class="tag" :class="d.online ? 'ok' : 'off'">{{ d.online ? 'online' : 'offline' }}</span>
+            </div>
+            <div class="mini muted">Simulated Chromium viewport · {{ d.stats?.viewport?.join('×') || '-' }}</div>
+          </div>
+          <div class="device-card physical" v-for="(info, key) in home.physical" :key="key">
+            <div class="row">
+              <strong>{{ info.tool }}</strong>
+              <span class="tag off">{{ info.state }}</span>
+            </div>
+            <div class="mini muted">Physical driver boundary (fail-closed until commissioned)</div>
+          </div>
+        </div>
+
+        <div class="preview-box">
+          <div class="row">
+            <strong>HarmonyOS Live Preview</strong>
+            <span class="tag" :class="home.previewConfigured ? 'ok' : 'off'">
+              {{ home.previewConfigured ? 'configured' : 'not configured' }}
+            </span>
+          </div>
+          <p class="mini muted">
+            Configured via <code>var/platform/harmony-preview.json</code>. View-only by default; automated runs are isolated from manual touch control.
+          </p>
+          <div class="btn-row">
+            <button @click="preview.start" :disabled="!canPreview || preview.enabled.value">Start Live Cast</button>
+            <button @click="preview.stop" :disabled="!preview.enabled.value">Stop</button>
+            <button
+              v-if="preview.operable.value"
+              @click="preview.arm(!preview.control.value)"
+            >{{ preview.control.value ? 'Disable Mouse Control' : 'Enable Mouse Control' }}</button>
+          </div>
+          <div v-if="preview.enabled.value" class="mini muted">
+            {{ preview.macLabel.value }} {{ preview.stats.value }}
+          </div>
+          <div v-if="preview.message.value" class="mini err">{{ preview.message.value }}</div>
+          <img
+            v-if="preview.frame.value"
+            :src="preview.frame.value"
+            class="cast-frame"
+            alt="HarmonyOS live frame"
+            v-on="preview.mouse"
+          />
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Run Demo Verification</h2>
+        <label class="field">
+          <span>Target build</span>
+          <select v-model="selectedTarget">
+            <option v-for="t in home.targets" :key="t.id" :value="t.id">{{ t.name }}</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Task title</span>
+          <input v-model="taskTitle" />
+        </label>
+        <div class="field">
+          <span>Viewport slots (simulated)</span>
+          <div class="chips">
+            <button
+              v-for="id in ['android', 'harmony', 'ios']"
+              :key="id"
+              type="button"
+              :class="{ active: selectedDevices.includes(id) }"
+              @click="toggleDevice(id)"
+            >{{ id }}</button>
+          </div>
+        </div>
+        <button class="primary" :disabled="busy || !selectedDevices.length" @click="submitTask">
+          {{ busy ? 'Submitting…' : 'Start Demo Run' }}
+        </button>
+
+        <h3>Recent Tasks</h3>
+        <div class="task-list">
+          <button class="task-item" v-for="t in home.tasks" :key="t.id" @click="openTask(t.id)">
+            <span>{{ t.title }}</span>
+            <span class="tag" :class="t.verdict === 'PASS' ? 'ok' : t.verdict === 'FAIL' ? 'bad' : 'off'">
+              {{ t.verdict || t.status }}
+            </span>
+          </button>
+          <p v-if="!home.tasks.length" class="mini muted">No runs yet. Try running both Clean and Seeded Bug targets.</p>
+        </div>
+      </section>
+
+      <section class="panel wide" v-if="activeTask">
+        <div class="row">
+          <h2>{{ activeTask.task.title }}</h2>
+          <div>
+            <span class="tag" :class="activeTask.verdict === 'PASS' ? 'ok' : activeTask.verdict === 'FAIL' ? 'bad' : 'off'">
+              {{ activeTask.verdict }}
+            </span>
+            <a class="export-link" :href="`/api/tasks/${activeTask.task.id}/report.html`" target="_blank">Export HTML</a>
+          </div>
+        </div>
+        <p class="mini muted">{{ activeTask.scopeNote }}</p>
+        <table class="tbl">
+          <thead>
+            <tr><th>Scenario</th><th>Slot</th><th>Verdict</th><th>Summary</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="j in activeTask.jobs" :key="j.id">
+              <td>{{ j.scenario }}</td>
+              <td>{{ j.device }}</td>
+              <td><span class="tag" :class="j.verdict === 'PASS' ? 'ok' : j.verdict === 'FAIL' ? 'bad' : 'off'">{{ j.verdict }}</span></td>
+              <td>{{ j.summary }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </main>
+  </div>
+</template>

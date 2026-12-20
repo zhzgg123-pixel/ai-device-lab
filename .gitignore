@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.log
+*.tmp
+*.db*
+*.sqlite*
+var/
+.env*
+!.env.example
+.cache/
+node_modules/
+.pytest_cache/
+web/dist/
+harness/build/
+*.key
+.DS_Store

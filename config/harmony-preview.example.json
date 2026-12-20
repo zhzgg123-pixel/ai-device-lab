@@ -1,0 +1,10 @@
+{
+  "ssh_config": "~/.ssh/config",
+  "ssh_alias": "mac-mini-host",
+  "jump_alias": "optional-bastion-host",
+  "lan": "mac-mini.local",
+  "target": "192.0.2.10:5555",
+  "udid_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "screen_size": [1224, 2776],
+  "allowed_scales": [[306, 694], [612, 1388]]
+}

@@ -1,0 +1,18 @@
+{
+  "name": "ai-device-lab",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Open-source AI-assisted multi-device QA platform with dual-model review and HarmonyOS live preview.",
+  "scripts": {
+    "build": "vite build web",
+    "dev": "vite web"
+  },
+  "dependencies": {
+    "@lucide/vue": "^1.91.0",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "@vue/compiler-sfc": "^3.5.47",
+    "vite": "^8.4.3",
+    "vue": "^3.5.47"
+  }
+}
