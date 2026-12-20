@@ -94,21 +94,48 @@ onMounted(async () => {
 
     <main v-if="home" class="grid">
       <section class="panel">
-        <h2>Device Slots &amp; Physical Status</h2>
+        <h2>Simulated Viewports</h2>
         <div class="devices">
-          <div class="device-card" v-for="d in home.devices" :key="d.id">
+          <div class="device-card" v-for="d in home.simulatedDevices" :key="d.id">
             <div class="row">
               <strong>{{ d.label }}</strong>
               <span class="tag" :class="d.online ? 'ok' : 'off'">{{ d.online ? 'online' : 'offline' }}</span>
             </div>
-            <div class="mini muted">Simulated Chromium viewport · {{ d.stats?.viewport?.join('×') || '-' }}</div>
+            <div class="mini muted">Simulated Chromium viewport · {{ d.stats?.viewport?.join('×') || '-' }} · viewer: {{ d.viewerMode }}</div>
+          </div>
+        </div>
+
+        <h2 class="section-gap">Physical Device Pool</h2>
+        <div class="devices">
+          <div class="device-card physical" v-for="d in home.physicalDevices" :key="d.id">
+            <div class="row">
+              <strong>{{ d.label }}</strong>
+              <span>
+                <span class="tag" :class="d.viewerMode === 'read-only' ? 'warn' : d.viewerMode === 'manual' ? 'info' : 'off'">
+                  {{ d.viewerMode === 'read-only' ? 'READ-ONLY' : d.viewerMode === 'manual' ? 'MANUAL' : 'IDLE' }}
+                </span>
+                <span class="tag" :class="d.online ? 'ok' : 'off'">{{ d.state }}</span>
+              </span>
+            </div>
+            <div class="mini muted">
+              {{ d.family }} · {{ d.stats?.transport || 'unknown' }} · <code>{{ d.id }}</code>
+            </div>
+          </div>
+          <div class="device-card physical" v-if="!home.physicalDevices?.length">
+            <div class="row">
+              <strong>No physical devices reported</strong>
+              <span class="tag off">{{ home.hostAgentConfigured ? 'waiting' : 'agent not configured' }}</span>
+            </div>
+            <div class="mini muted">
+              Start <code>python -m lab.host_agent.server</code> next to the USB Hub and set <code>LAB_HOST_AGENT_URL</code> on the node.
+            </div>
           </div>
           <div class="device-card physical" v-for="(info, key) in home.physical" :key="key">
             <div class="row">
               <strong>{{ info.tool }}</strong>
               <span class="tag off">{{ info.state }}</span>
             </div>
-            <div class="mini muted">Physical driver boundary (fail-closed until commissioned)</div>
+            <div class="mini muted">Driver boundary (fail-closed until commissioned on real hardware)</div>
           </div>
         </div>
 

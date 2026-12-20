@@ -90,26 +90,44 @@ def home(u=Depends(account)):
         selected = projects[0] if projects else None
         targets = rows(c, "SELECT * FROM targets WHERE project=? AND active=1 ORDER BY created", (selected["id"],)) if selected else []
         devices = rows(c, "SELECT * FROM devices ORDER BY id")
+        leased_ids = {
+            r["device"] for r in rows(c, "SELECT device FROM jobs WHERE status='leased'")
+        }
         tasks = rows(
             c,
             """SELECT t.id,t.title,t.status,t.verdict,t.created,t.updated,t.target,a.name AS targetName
                FROM tasks t JOIN targets a ON a.id=t.target ORDER BY t.updated DESC LIMIT 50""",
         )
         kb = rows(c, "SELECT ref,title,category,confirmed,body FROM knowledge ORDER BY ref")
+    enriched = []
+    for d in devices:
+        st = load(d["stats"], {})
+        is_leased = d["id"] in leased_ids
+        kind = st.get("kind", "simulated" if d["id"] in DEVICES else "physical")
+        viewer = "read-only" if is_leased or st.get("busy") else ("manual" if st.get("controlMode") == "manual" else "idle")
+        enriched.append(
+            {
+                **d,
+                "kind": kind,
+                "simulated": kind == "simulated",
+                "online": now() - (d["last_seen"] or 0) < 10 and d["state"] not in ("offline", "removed"),
+                "leased": is_leased,
+                "viewerMode": viewer,
+                "stats": st,
+            }
+        )
+    simulated_devices = [d for d in enriched if d["simulated"]]
+    physical_devices = [d for d in enriched if not d["simulated"]]
     return {
         "user": u,
         "project": selected,
         "targets": targets,
         "cases": CASES,
         "groups": {k: group(k) for k in CASES},
-        "devices": [
-            {
-                **d,
-                "online": now() - (d["last_seen"] or 0) < 10 and d["state"] != "offline",
-                "stats": load(d["stats"], {}),
-            }
-            for d in devices
-        ],
+        "devices": simulated_devices,
+        "simulatedDevices": simulated_devices,
+        "physicalDevices": physical_devices,
+        "hostAgentConfigured": bool(os.getenv("LAB_HOST_AGENT_URL", "").strip()),
         "physical": physical_capabilities(),
         "previewConfigured": preview_pin.is_file(),
         "tasks": tasks,

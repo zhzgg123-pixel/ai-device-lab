@@ -1,0 +1,6 @@
+{
+  "node_id": "mac-mini-01",
+  "host": "127.0.0.1",
+  "port": 17700,
+  "comment": "Run python -m lab.host_agent.server on the USB Hub host and forward via SSH -L. Set LAB_HOST_AGENT_TOKEN in env."
+}

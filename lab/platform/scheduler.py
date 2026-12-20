@@ -23,7 +23,22 @@ def enqueue_task(c, project_id: str, target_id: str, owner: str, title: str, req
     chosen_cases = [k for k in scenarios if k in CASES and supports(k, target["release"])]
     if not chosen_cases:
         chosen_cases = [k for k in CASES if supports(k, target["release"])]
-    chosen_devices = [d for d in devices if d in DEVICES] or ["android"]
+    registered = {
+        r["id"]: load(r["stats"], {})
+        for r in rows(c, "SELECT id, stats FROM devices WHERE state != 'removed'")
+    }
+    chosen_devices = []
+    for d in devices:
+        if d in DEVICES:
+            chosen_devices.append(d)
+        elif d in registered:
+            if registered[d].get("kind") == "physical" and all(
+                CASES[sc].get("scope") == "browser" for sc in chosen_cases
+            ):
+                raise ValueError(f"Cannot dispatch simulated browser scenarios onto physical device {d}")
+            chosen_devices.append(d)
+    if not chosen_devices:
+        chosen_devices = ["android"]
 
     tid = uid("t")
     pid = uid("p")

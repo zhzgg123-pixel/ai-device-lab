@@ -1,11 +1,12 @@
-"""Node protocol: archive pin, exclusive device lease, upload verification, durable ack."""
+"""Node protocol: dynamic device pool, archive pin, exclusive lease, verified upload, durable ack."""
 
 from __future__ import annotations
+
+import re
 
 from fastapi import APIRouter, HTTPException, Request
 from starlette.requests import ClientDisconnect
 
-from ..bundles import Reject, verify
 from ..cases import CASES
 from ..rules import current, describe
 from ..settings import DEVICES, NODE_ID, atomic, dump, load, now, require, sha, uid
@@ -14,6 +15,25 @@ from .proof import FILES, MIMES, evidence_path, get_readback, verify_evidence
 
 router = APIRouter(prefix="/node/v1")
 TTL = 16
+PHYSICAL_ID_RE = re.compile(r"^(android|harmony|ios)-[a-f0-9]{4,32}$")
+
+
+def classify_device(device_id: str, item: dict) -> tuple[str, str, bool] | None:
+    """Return (family, label, simulated) or None if invalid / trying to spoof simulated vs physical."""
+    if device_id in DEVICES:
+        if item.get("simulated") is False or item.get("kind") == "physical":
+            return None
+        return device_id, DEVICES[device_id][0], True
+    m = PHYSICAL_ID_RE.fullmatch(device_id)
+    if not m:
+        return None
+    family = m[1]
+    if item.get("family") not in (None, family):
+        return None
+    if item.get("simulated") is True or item.get("kind") != "physical":
+        return None
+    label = str(item.get("label") or f"{DEVICES[family][0]} ({device_id})")[:80]
+    return family, label, False
 
 
 def identify(request: Request):
@@ -38,6 +58,7 @@ def heartbeat(request: Request, body: dict):
     node = identify(request)
     boot = body["boot"]
     t = now()
+    accepted = []
     with db(True) as c:
         prev = one(c, "SELECT * FROM nodes WHERE id=?", (node,))
         if prev and prev["boot"] != boot and prev["last_seen"] > t - 5:
@@ -49,25 +70,40 @@ def heartbeat(request: Request, body: dict):
             (node, body["name"], t, state, dump(body["stats"]), boot),
         )
         c.execute("UPDATE devices SET state='removed' WHERE node=?", (node,))
-        for device, item in body["devices"].items():
-            if device not in DEVICES:
+        for device, item in body.get("devices", {}).items():
+            if not isinstance(item, dict):
                 continue
+            classified = classify_device(str(device), item)
+            if not classified:
+                continue
+            family, label, simulated = classified
+            control_mode = str(item.get("controlMode", "idle"))
             dstate = (
                 "offline"
                 if not item.get("online")
                 else "busy"
-                if item.get("busy")
+                if item.get("busy") or control_mode == "manual"
                 else "diagnostic"
-                if item.get("diagnostic") != "off"
+                if item.get("diagnostic", "off") != "off"
                 else "ready"
             )
+            normalized = {
+                **item,
+                "family": family,
+                "kind": "simulated" if simulated else "physical",
+                "simulated": simulated,
+                "controlMode": control_mode,
+                "viewerMode": "read-only" if item.get("busy") else ("manual" if control_mode == "manual" else "idle"),
+            }
             c.execute(
                 """INSERT INTO devices(id,node,family,label,state,last_seen,stats) VALUES(?,?,?,?,?,?,?)
-                ON CONFLICT(id) DO UPDATE SET state=excluded.state,last_seen=excluded.last_seen,stats=excluded.stats""",
-                (device, node, device, DEVICES[device][0], dstate, t, dump(item)),
+                ON CONFLICT(id) DO UPDATE SET family=excluded.family,label=excluded.label,
+                state=excluded.state,last_seen=excluded.last_seen,stats=excluded.stats""",
+                (device, node, family, label, dstate, t, dump(normalized)),
             )
+            accepted.append(device)
         keep = []
-        for did in list(body.get("held", []))[:5]:
+        for did in list(body.get("held", []))[:16]:
             job = one(
                 c,
                 "SELECT j.*,t.status AS parent_status FROM jobs j JOIN tasks t ON t.id=j.task WHERE j.lease=? AND j.node=? AND j.status='leased'",
@@ -76,13 +112,13 @@ def heartbeat(request: Request, body: dict):
             if job and job["expires"] >= t and job["parent_status"] in ("running", "paused"):
                 change(c, "jobs", job["id"], expires=t + TTL)
                 keep.append(did)
-    return {"keep": keep, "next": 2, "time": t}
+    return {"keep": keep, "next": 2, "time": t, "accepted": accepted}
 
 
 @router.post("/claim")
 def claim(request: Request, body: dict):
     node = identify(request)
-    device = body["device"]
+    device = str(body["device"])
     t = now()
     with db(True) as c:
         provider = one(c, "SELECT * FROM nodes WHERE id=?", (node,))
@@ -90,12 +126,17 @@ def claim(request: Request, body: dict):
             raise HTTPException(409, "Node must re-register")
         if provider["state"] != "ready":
             return {}
+        dev_row = None
         if device != "inspector":
-            if not one(
+            dev_row = one(
                 c,
-                "SELECT id FROM devices WHERE id=? AND state='ready' AND node=? AND last_seen>?",
+                "SELECT * FROM devices WHERE id=? AND state='ready' AND node=? AND last_seen>?",
                 (device, node, t - 9),
-            ):
+            )
+            if not dev_row:
+                return {}
+            dev_stats = load(dev_row["stats"], {})
+            if dev_stats.get("controlMode") == "manual":
                 return {}
         if one(c, "SELECT id FROM jobs WHERE device=? AND status='leased'", (device,)):
             return {}
@@ -108,6 +149,14 @@ def claim(request: Request, body: dict):
         )
         if not job:
             return {}
+        if dev_row is not None:
+            dev_stats = load(dev_row["stats"], {})
+            # Never dispatch a simulated Chromium viewport scenario onto a physical device slot.
+            if dev_stats.get("kind") == "physical" and CASES.get(job["scenario"], {}).get("scope") == "browser":
+                msg = "Refused to run a simulated browser scenario on a physical device"
+                change(c, "jobs", job["id"], status="done", finished=t, verdict="BLOCKED", summary=msg)
+                event(c, job["task"], "result", "Incompatible target", msg, job=job["id"], device=device, verdict="BLOCKED")
+                return {}
         spec = load(job.get("rule"))
         if not current(job["scenario"], spec):
             msg = "Rule snapshot changed before execution; job skipped."
@@ -121,7 +170,8 @@ def claim(request: Request, body: dict):
         )
         insert(c, "deliveries", id=did, job=job["id"], node=node, started=t, attempt=attempt)
         title = CASES[job["scenario"]]["title"]
-        event(c, job["task"], "claimed", f"{DEVICES[device][0]} claimed", title, job=job["id"], delivery=did, device=device)
+        label = dev_row["label"] if dev_row else "Archive inspector"
+        event(c, job["task"], "claimed", f"{label} claimed", title, job=job["id"], delivery=did, device=device)
         return {
             "id": job["id"],
             "delivery": did,

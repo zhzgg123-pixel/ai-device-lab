@@ -28,9 +28,18 @@ Keep company/private business rules, frozen UI fragments, signing configs, and d
 - Supply custom `LAB_DATA` / `var/platform/harmony-preview.json` / `LAB_ANDROID_TOOLS` / `LAB_STAGING_API_ORIGINS` via environment or local config files.
 - Register new scenarios via `lab/cases.py` (or future plugin loader) and matching isolated fixtures.
 
+## Lightweight Host Device Agent (`lab/host_agent/`)
+
+Models (GPT / Gemini) remain on the control plane. The machine attached to the USB Hub (e.g., Mac mini) runs only a tiny Python stdlib HTTP server (`python -m lab.host_agent.server`) bound strictly to `127.0.0.1` and reached over an SSH local port forward (`-L`).
+
+Mutual-exclusion invariants enforced by `lab/host_agent/protocol.py`:
+- **Active Job Lease → Read-Only Viewer**: While a job holds a device lease, `viewerMode` is `"read-only"`; manual takeover (`arm`) and manual input return `409 Conflict` until the job is paused or released.
+- **Active Manual Control → Lease Blocked**: While an operator holds manual control (`arm`), automated lease acquisition returns `409 Conflict` until disarmed.
+- **Device Identity Pinning**: Actions require matching device ID / identity digest; never silently fall back to another plugged-in phone.
+
 ## Roadmap
 
-- **Phase 1**: Dynamic multi-device USB Hub pool (replace fixed 3-slot IDs with node-scoped device IDs while keeping browser slots separate).
-- **Phase 2**: Lightweight resident Mac mini Device Agent + HarmonyOS AI autonomous execution loop (read-only live fan-out while jobs run; manual takeover requires pausing first).
+- **Phase 1** (done in skeleton): Dynamic multi-device USB Hub pool, unified `DeviceDriver` contract, and lightweight zero-LLM host agent with lease/manual mutual exclusion.
+- **Phase 2**: Commission HarmonyOS physical driver (`hdc` + `uitest_agent` actions, `hilog`, read-only live frame fan-out) on real hardware.
 - **Phase 3**: Android (`adb` + `scrcpy`) and iOS (`WebDriverAgent` / `XCUITest`) physical adapters + CI build ingestion.
 - **Phase 4**: Unattended overnight queue orchestration and multi-device cooperative tests.

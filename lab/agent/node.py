@@ -17,7 +17,7 @@ from ..bundles import NotReady, Reject, apk_identity, download, verify
 from ..cases import CASES
 from ..rules import snapshot
 from ..settings import DEVICES, NODE_ID, VAR, atomic, auth, dump, fault, filehash, load, now, sha, uid, url
-from .adapters import PHYSICAL, physical_capabilities
+from .adapters import PHYSICAL, RemoteAgentDriver, physical_capabilities
 
 BOOT = uid("b")
 ROOT = VAR / "node"
@@ -113,6 +113,14 @@ def gc():
                 p.unlink(missing_ok=True)
 
 
+def probe_physical_pool() -> dict[str, dict]:
+    agent_url = os.getenv("LAB_HOST_AGENT_URL", "").strip()
+    if not agent_url:
+        return {}
+    driver = RemoteAgentDriver(agent_url, token=os.getenv("LAB_HOST_AGENT_TOKEN", ""))
+    return driver.probe_map()
+
+
 def heartbeat():
     global last
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
@@ -122,6 +130,7 @@ def heartbeat():
                 devices = {
                     k: v for k, v in zip(DEVICES, pool.map(probe, DEVICES)) if v.get("present", True)
                 }
+                devices.update(probe_physical_pool())
                 data = resource()
                 with state_lock:
                     current = list(held)
