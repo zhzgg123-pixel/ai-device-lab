@@ -24,12 +24,25 @@ def build_report(conn, task_id: str) -> dict:
     task = one(conn, "SELECT * FROM tasks WHERE id=?", (task_id,))
     if not task:
         return {}
+    opts = load(task["options"], {})
     jobs = rows(
         conn, "SELECT * FROM jobs WHERE task=? AND revision=? ORDER BY round, ordinal", (task_id, task["revision"])
     )
-    calls = rows(conn, "SELECT * FROM calls WHERE task=? ORDER BY started", (task_id,))
+    plans = rows(
+        conn, "SELECT round,origin,reason,steps,model_call,created FROM plans WHERE task=? AND revision=? ORDER BY round",
+        (task_id, task["revision"]),
+    )
+    reviews = rows(
+        conn, "SELECT round,observations,additions,reason,model_call,created FROM reviews WHERE task=? AND revision=? ORDER BY round",
+        (task_id, task["revision"]),
+    )
+    calls = rows(
+        conn,
+        "SELECT id,round,role,model,via,state,started,finished,response,receipt,error,cost_basis FROM calls WHERE task=? ORDER BY started",
+        (task_id,),
+    )
     verdicts = [j["verdict"] for j in jobs if j["status"] == "done"]
-    overall = summarize_verdict(verdicts)
+    overall = summarize_verdict(verdicts) if verdicts else (task["verdict"] or "NOT_RUN")
     items = []
     for j in jobs:
         ev = rows(conn, "SELECT name,digest,size,mime FROM evidence WHERE delivery=?", (j["lease"],)) if j["lease"] else []
@@ -48,9 +61,20 @@ def build_report(conn, task_id: str) -> dict:
                 "evidence": ev,
             }
         )
-    gaps = [j["scenario"] for j in jobs if j["verdict"] in ("BLOCKED", "INCONCLUSIVE", "NOT_RUN")]
+    job_gaps = [j["scenario"] for j in jobs if j["verdict"] in ("BLOCKED", "INCONCLUSIVE", "NOT_RUN")]
+    ai_gaps = [str(g) for g in opts.get("gaps", []) if g]
     return {
-        "task": {"id": task["id"], "title": task["title"], "request": task["request"], "status": task["status"]},
+        "task": {
+            "id": task["id"],
+            "title": task["title"],
+            "request": task["request"],
+            "status": task["status"],
+            "phase": task["phase"],
+            "reason": task["reason"],
+            "round": task["round"],
+        },
+        "aiMode": opts.get("aiMode", "direct"),
+        "model": opts.get("model", ""),
         "verdict": overall,
         "scopeNote": "Built-in demo runs in isolated Chromium mobile viewports (simulated, not physical hardware).",
         "counts": {
@@ -60,7 +84,23 @@ def build_report(conn, task_id: str) -> dict:
             "blocked": verdicts.count("BLOCKED"),
             "inconclusive": verdicts.count("INCONCLUSIVE"),
         },
-        "gaps": sorted(set(gaps)),
+        "gaps": list(dict.fromkeys(job_gaps + ai_gaps)),
+        "plans": [{**p, "steps": load(p["steps"], [])} for p in plans],
+        "reviews": [
+            {
+                **r,
+                "observations": load(r["observations"], {}),
+                "additions": load(r["additions"], []),
+            }
+            for r in reviews
+        ],
         "jobs": items,
-        "calls": calls,
+        "calls": [
+            {
+                **cl,
+                "receipt": load(cl["receipt"], {}),
+                "response": load(cl["response"], {}),
+            }
+            for cl in calls
+        ],
     }

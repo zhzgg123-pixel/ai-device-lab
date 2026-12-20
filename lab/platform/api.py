@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from ..ai.routes import ModelError, discover, route
+from ..ai.routes import ModelError, discover, discover_agy, route
 from ..agent.adapters import physical_capabilities
 from ..cases import CASES, group, supports
 from ..settings import DEVICES, NODE_ID, PORT, ROOT, VAR, load, now, sha
@@ -26,7 +26,6 @@ from .harmony_preview import PIN as preview_pin, router as preview_router
 async def life(app):
     bootstrap()
     th = None if os.getenv("LAB_SCHEDULER") == "external" else scheduler.start()
-    threading.Thread(target=discover, daemon=True).start()
     yield
     scheduler.stop_event.set()
     if th:
@@ -136,9 +135,11 @@ def home(u=Depends(account)):
 
 
 @app.get("/api/models")
-def models(refresh: bool = False, u=Depends(account)):
+def models(refresh: bool = False, provider: str = "all", u=Depends(account)):
     if refresh:
         role(u)
+    if provider == "agy":
+        return discover_agy(refresh)
     return discover(refresh)
 
 
@@ -150,6 +151,19 @@ def create_task(body: dict, u=Depends(account)):
         bad("Artifact catalog missing; run python -m tools.archive first", 503)
     catalog = load(catalog_path.read_text("utf-8"), {})
     target_id = str(body.get("target", "target-demo-v1"))
+    ai_mode = str(body.get("aiMode", "direct"))
+    model = str(body.get("model", "")).strip()
+    max_rounds = int(body.get("maxRounds", 2))
+    if ai_mode not in ("direct", "agy"):
+        bad("aiMode must be 'direct' or 'agy'")
+    if ai_mode == "agy":
+        if not model:
+            bad("Select an agy Gemini model")
+        try:
+            if route(model) != "Gemini":
+                bad("Only Gemini models via agy CLI are supported in agy mode")
+        except ModelError as exc:
+            bad(str(exc))
     with db(True) as c:
         target = one(c, "SELECT * FROM targets WHERE id=?", (target_id,))
         if not target:
@@ -161,9 +175,13 @@ def create_task(body: dict, u=Depends(account)):
         devices = body.get("devices") or ["android"]
         title = str(body.get("title") or f"Verify {target['name']}").strip()
         req_text = str(body.get("request") or title).strip()
-        tid = scheduler.enqueue_task(
-            c, target["project"], target_id, u["id"], title, req_text, scenarios, devices, envelope
-        )
+        try:
+            tid = scheduler.enqueue_task(
+                c, target["project"], target_id, u["id"], title, req_text, scenarios, devices, envelope,
+                ai_mode=ai_mode, model=model, max_rounds=max_rounds,
+            )
+        except ValueError as exc:
+            bad(str(exc))
     return {"id": tid}
 
 

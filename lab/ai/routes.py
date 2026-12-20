@@ -32,6 +32,23 @@ def eligible(model, family):
         return False
 
 
+def discover_agy(refresh=False):
+    """Fast path returning only live Antigravity CLI Gemini models without spawning Codex."""
+    with _lock:
+        if _registry.get("Gemini") and not refresh and now() - _registry.get("checked_agy", 0) < 600:
+            return {"Gemini": _registry["Gemini"], "checked": _registry["checked_agy"]}
+        try:
+            gemini = agy_io.catalogue()
+            gemini["models"] = [m for m in gemini["models"] if eligible(m, "Gemini")]
+            gemini["ready"] = gemini["ready"] and bool(gemini["models"])
+        except Exception:
+            gemini = {"ready": False, "models": [], "reason": "Failed to query agy CLI catalogue"}
+        ts = now()
+        _registry["Gemini"] = gemini
+        _registry["checked_agy"] = ts
+        return {"Gemini": gemini, "checked": ts}
+
+
 def discover(refresh=False):
     with _lock:
         if _registry and not refresh and now() - _registry["checked"] < 600:

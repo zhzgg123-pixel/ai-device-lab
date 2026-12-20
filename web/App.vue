@@ -3,9 +3,14 @@ import { computed, onMounted, ref } from 'vue'
 import { useHarmonyPreview } from './useHarmonyPreview.js'
 
 const home = ref(null)
-const selectedTarget = ref('target-demo-v1')
-const selectedDevices = ref(['android', 'harmony', 'ios'])
-const taskTitle = ref('Verify PromoCart quote & coupon flow')
+const selectedTarget = ref('target-demo-v1-bug')
+const selectedDevices = ref(['android'])
+const aiMode = ref('agy')
+const agyInfo = ref({ ready: false, models: [], client: '', reason: '' })
+const selectedModel = ref('')
+const maxRounds = ref(2)
+const requestText = ref('Verify free-item split-pay pricing and personal coupon isolation. Check for missing edge cases after Round 1.')
+const taskTitle = ref('AI Checkout Verification')
 const activeTask = ref(null)
 const error = ref('')
 const busy = ref(false)
@@ -40,6 +45,20 @@ async function loadHome() {
   }
 }
 
+async function loadAgyModels(refresh = false) {
+  try {
+    const res = await api(`/api/models?provider=agy${refresh ? '&refresh=true' : ''}`)
+    agyInfo.value = res.Gemini || { ready: false, models: [], reason: 'agy CLI unavailable' }
+    if (agyInfo.value.ready && !agyInfo.value.models.includes(selectedModel.value)) {
+      selectedModel.value = agyInfo.value.models.includes('gemini-4-neon-low')
+        ? 'gemini-4-neon-low'
+        : agyInfo.value.models[0]
+    }
+  } catch (e) {
+    agyInfo.value = { ready: false, models: [], reason: e.message }
+  }
+}
+
 async function submitTask() {
   busy.value = true
   error.value = ''
@@ -50,6 +69,10 @@ async function submitTask() {
         target: selectedTarget.value,
         devices: selectedDevices.value,
         title: taskTitle.value,
+        request: requestText.value,
+        aiMode: aiMode.value,
+        model: aiMode.value === 'agy' ? selectedModel.value : '',
+        maxRounds: maxRounds.value,
       }),
     })
     await loadHome()
@@ -64,7 +87,7 @@ async function submitTask() {
 async function openTask(id) {
   activeTask.value = await api(`/api/tasks/${id}`)
   if (activeTask.value.task.status === 'running') {
-    setTimeout(() => openTask(id), 1200)
+    setTimeout(() => openTask(id), 1500)
   }
 }
 
@@ -77,6 +100,7 @@ function toggleDevice(id) {
 onMounted(async () => {
   await signInTicket().catch(e => { error.value = e.message })
   await loadHome()
+  await loadAgyModels(false)
 })
 </script>
 
@@ -172,7 +196,31 @@ onMounted(async () => {
       </section>
 
       <section class="panel">
-        <h2>Run Demo Verification</h2>
+        <h2>Run Verification</h2>
+        <div class="field">
+          <span>Engine</span>
+          <div class="chips">
+            <button type="button" :class="{ active: aiMode === 'agy' }" @click="aiMode = 'agy'">agy CLI (Gemini)</button>
+            <button type="button" :class="{ active: aiMode === 'direct' }" @click="aiMode = 'direct'">Direct (No AI)</button>
+          </div>
+        </div>
+        <div class="field" v-if="aiMode === 'agy'">
+          <div class="row">
+            <span>Gemini model ({{ agyInfo.ready ? `agy ${agyInfo.client}` : 'not ready' }})</span>
+            <button type="button" class="mini-btn" @click="loadAgyModels(true)">Refresh</button>
+          </div>
+          <select v-model="selectedModel" :disabled="!agyInfo.ready">
+            <option v-for="m in agyInfo.models" :key="m" :value="m">{{ m }}</option>
+          </select>
+          <span v-if="!agyInfo.ready" class="mini err">{{ agyInfo.reason || 'Run agy in your terminal to sign in.' }}</span>
+        </div>
+        <div class="field" v-if="aiMode === 'agy'">
+          <span>Max rounds (1 = plan only, 2 = plan + blind review + follow-up)</span>
+          <select v-model.number="maxRounds">
+            <option :value="1">1 round</option>
+            <option :value="2">2 rounds</option>
+          </select>
+        </div>
         <label class="field">
           <span>Target build</span>
           <select v-model="selectedTarget">
@@ -182,6 +230,10 @@ onMounted(async () => {
         <label class="field">
           <span>Task title</span>
           <input v-model="taskTitle" />
+        </label>
+        <label class="field" v-if="aiMode === 'agy'">
+          <span>Natural-language test request</span>
+          <textarea v-model="requestText" rows="3"></textarea>
         </label>
         <div class="field">
           <span>Viewport slots (simulated)</span>
@@ -195,8 +247,8 @@ onMounted(async () => {
             >{{ id }}</button>
           </div>
         </div>
-        <button class="primary" :disabled="busy || !selectedDevices.length" @click="submitTask">
-          {{ busy ? 'Submitting…' : 'Start Demo Run' }}
+        <button class="primary" :disabled="busy || !selectedDevices.length || (aiMode === 'agy' && !agyInfo.ready)" @click="submitTask">
+          {{ busy ? 'Submitting…' : aiMode === 'agy' ? 'Start AI Run (agy CLI)' : 'Start Direct Run' }}
         </button>
 
         <h3>Recent Tasks</h3>
@@ -221,13 +273,19 @@ onMounted(async () => {
             <a class="export-link" :href="`/api/tasks/${activeTask.task.id}/report.html`" target="_blank">Export HTML</a>
           </div>
         </div>
-        <p class="mini muted">{{ activeTask.scopeNote }}</p>
+        <p class="mini muted">
+          {{ activeTask.scopeNote }} · Engine: <strong>{{ activeTask.aiMode }}</strong>
+          <span v-if="activeTask.model"> · Model: <code>{{ activeTask.model }}</code></span>
+          · Phase: <strong>{{ activeTask.task.phase }}</strong>
+        </p>
+        <p v-if="activeTask.task.reason" class="mini err">{{ activeTask.task.reason }}</p>
         <table class="tbl">
           <thead>
-            <tr><th>Scenario</th><th>Slot</th><th>Verdict</th><th>Summary</th></tr>
+            <tr><th>Round</th><th>Scenario</th><th>Slot</th><th>Verdict</th><th>Summary</th></tr>
           </thead>
           <tbody>
             <tr v-for="j in activeTask.jobs" :key="j.id">
+              <td>R{{ j.round }}</td>
               <td>{{ j.scenario }}</td>
               <td>{{ j.device }}</td>
               <td><span class="tag" :class="j.verdict === 'PASS' ? 'ok' : j.verdict === 'FAIL' ? 'bad' : 'off'">{{ j.verdict }}</span></td>
@@ -235,6 +293,37 @@ onMounted(async () => {
             </tr>
           </tbody>
         </table>
+        <div v-if="activeTask.reviews?.length" class="sub-block">
+          <h3>Independent Blind Reviews</h3>
+          <div class="review-card" v-for="rv in activeTask.reviews" :key="rv.round">
+            <strong>R{{ rv.round }} · {{ rv.observations?.verdictOpinion }}</strong>
+            <p class="mini">{{ rv.observations?.summary }}</p>
+          </div>
+        </div>
+        <div v-if="activeTask.calls?.length" class="sub-block">
+          <h3>Model Calls &amp; Receipts</h3>
+          <table class="tbl">
+            <thead>
+              <tr><th>Round</th><th>Role</th><th>Requested</th><th>Actual</th><th>State</th><th>Elapsed</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="cl in activeTask.calls" :key="cl.id">
+                <td>R{{ cl.round }}</td>
+                <td>{{ cl.role }}</td>
+                <td><code>{{ cl.model }}</code></td>
+                <td><code>{{ cl.receipt?.actual || '-' }}</code></td>
+                <td>{{ cl.state }}</td>
+                <td>{{ cl.receipt?.elapsed_ms ?? '-' }} ms</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div v-if="activeTask.gaps?.length" class="sub-block">
+          <h3>Remaining Gaps</h3>
+          <ul class="mini">
+            <li v-for="(g, i) in activeTask.gaps" :key="i">{{ g }}</li>
+          </ul>
+        </div>
       </section>
     </main>
   </div>
