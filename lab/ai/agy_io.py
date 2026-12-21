@@ -14,7 +14,9 @@ def catalogue():
     except (OSError, subprocess.TimeoutExpired):
         return {"ready": False, "models": [], "reason": "未检测到可用的 Antigravity CLI 或目录读取超时"}
     text = p.stdout + "\n" + p.stderr
-    versions = sorted(set(re.findall(r"\bgemini-[0-9][A-Za-z0-9.-]*[A-Za-z0-9]\b", text)))
+    versions = sorted(
+        set(re.findall(r"\bgemini-(?:[0-9][A-Za-z0-9.-]*|helium-[A-Za-z0-9.-]*)[A-Za-z0-9]\b", text))
+    )
     auth_needed = "please sign in" in text.lower() or "not signed in" in text.lower()
     return {
         "ready": bool(versions) and p.returncode == 0 and not auth_needed,

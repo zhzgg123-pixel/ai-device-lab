@@ -19,9 +19,10 @@ def route(model):
     if isinstance(model, str) and not re.search(
         r"(?:^|[._-])(?:mini|nano|small|tiny|flash|lite|local)(?:[._-]|$)", model, re.I
     ):
-        for prefix, family in (("gpt", "GPT"), ("gemini", "Gemini")):
-            if re.fullmatch(prefix + r"-[0-9][A-Za-z0-9._-]{0,70}", model):
-                return family
+        if re.fullmatch(r"gpt-[0-9][A-Za-z0-9._-]{0,70}", model):
+            return "GPT"
+        if re.fullmatch(r"gemini-(?:[0-9]|helium-)[A-Za-z0-9._-]{0,70}", model):
+            return "Gemini"
     raise ModelError("只支持指定的 GPT 或 Gemini 高能力型号，不自动改用其他模型", kind="policy")
 
 

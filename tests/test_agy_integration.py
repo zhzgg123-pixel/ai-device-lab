@@ -173,3 +173,28 @@ def test_scheduler_multi_round_plan_execute_review_followup(tmp_path, monkeypatc
         ]
         reviews = storage.rows(c, "SELECT round FROM reviews WHERE task=? ORDER BY round", (tid,))
         assert [r["round"] for r in reviews] == [1, 2]
+
+
+def test_agy_catalogue_and_route_include_gemini_helium(monkeypatch):
+    from types import SimpleNamespace
+    from lab.ai import agy_io, routes
+
+    sample = "\n".join([
+        "gemini-4-neon-low\tGemini Neon (Low)",
+        "gemini-helium-low\tGemini Helium (Low)",
+        "gemini-helium-high\tGemini Helium (High)",
+        "gemini-helium-flash\tBlocked",
+        "gemini-pro-orchestrator\tOrchestrator",
+    ])
+    monkeypatch.setattr(agy_io, "agy_path", lambda: "agy")
+    monkeypatch.setattr(agy_io, "version", lambda _p: "1.6.1")
+    monkeypatch.setattr(agy_io, "run_read", lambda *_a, **_k: SimpleNamespace(stdout=sample, stderr="", returncode=0))
+
+    info = routes.discover_agy(refresh=True)["Gemini"]
+    assert info["ready"] is True
+    assert info["models"] == ["gemini-4-neon-low", "gemini-helium-high", "gemini-helium-low"]
+    assert routes.route("gemini-helium-xhigh") == "Gemini"
+    with pytest.raises(ModelError):
+        routes.route("gemini-helium-flash")
+    with pytest.raises(ModelError):
+        routes.route("gemini-pro-orchestrator")
