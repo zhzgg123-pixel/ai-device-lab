@@ -44,6 +44,27 @@ def test_parse_adb_devices_distinguishes_states():
     assert usb_ready["portPath"] == "1-2"
 
 
+def test_parse_adb_devices_deduplicates_mdns_and_prefers_usb():
+    sample = "\n".join([
+        "List of devices attached",
+        "192.0.2.10:5555\tdevice product:demo model:Vivo_Demo transport_id:2",
+        "adb-SYNTH1234-token._adb-tls-connect._tcp\tdevice product:demo model:Vivo_Demo transport_id:1",
+    ])
+    items = parse_adb_devices(sample, node_id="mac-01", serial_lookup=lambda key: "SYNTH1234")
+    assert len(items) == 1
+    dev = items[0]
+    assert dev["transport"] == "tcp"
+    assert dev["targetKey"] == "192.0.2.10:5555"
+    assert len(dev["aliases"]) == 2
+
+    # When USB is also plugged in for the same canonical serial, prefer USB.
+    sample_usb = sample + "\nSYNTH1234\tdevice product:demo model:Vivo_Demo usb:1-2 transport_id:3"
+    items_usb = parse_adb_devices(sample_usb, node_id="mac-01", serial_lookup=lambda key: "SYNTH1234")
+    assert len(items_usb) == 1
+    assert items_usb[0]["transport"] == "usb"
+    assert items_usb[0]["targetKey"] == "SYNTH1234"
+
+
 def test_host_agent_rejects_non_loopback_bind():
     with pytest.raises(ValueError, match="loopback"):
         create_server(host="0.0.0.0", port=0)

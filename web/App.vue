@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { useAndroidPreview } from './useAndroidPreview.js'
 import { useHarmonyPreview } from './useHarmonyPreview.js'
 
 const home = ref(null)
@@ -15,7 +16,9 @@ const activeTask = ref(null)
 const error = ref('')
 const busy = ref(false)
 const canPreview = computed(() => Boolean(home.value?.previewConfigured && home.value?.user?.id === 'local'))
+const canAndroidPreview = computed(() => Boolean(home.value?.androidPreviewConfigured && home.value?.user?.id === 'local'))
 const preview = useHarmonyPreview(canPreview)
+const androidPreview = useAndroidPreview(canAndroidPreview)
 
 async function api(path, opts = {}) {
   const res = await fetch(path, {
@@ -191,6 +194,41 @@ onMounted(async () => {
             class="cast-frame"
             alt="HarmonyOS live frame"
             v-on="preview.mouse"
+          />
+        </div>
+
+        <div class="preview-box">
+          <div class="row">
+            <strong>Android Live Preview (scrcpy)</strong>
+            <span class="tag" :class="home.androidPreviewConfigured ? 'ok' : 'off'">
+              {{ home.androidPreviewConfigured ? 'configured' : 'not configured' }}
+            </span>
+          </div>
+          <p class="mini muted">
+            Configured via <code>var/platform/android-preview.json</code>. Streams H.264 via <code>scrcpy-server</code> + <code>ffmpeg</code>; click/drag/scroll use native <code>input motionevent</code>.
+          </p>
+          <div class="btn-row">
+            <button @click="androidPreview.start" :disabled="!canAndroidPreview || androidPreview.enabled.value">Start Live Cast</button>
+            <button @click="androidPreview.stop" :disabled="!androidPreview.enabled.value">Stop</button>
+            <button v-if="androidPreview.enabled.value" @click="androidPreview.quality">
+              {{ androidPreview.clear.value ? 'Switch to Smooth' : 'Switch to Clear' }}
+            </button>
+            <button
+              v-if="androidPreview.operable.value"
+              @click="androidPreview.arm(!androidPreview.control.value)"
+            >{{ androidPreview.control.value ? 'Disable Mouse Control' : 'Enable Mouse Control' }}</button>
+          </div>
+          <div v-if="androidPreview.enabled.value" class="mini muted">
+            {{ androidPreview.macLabel.value }} {{ androidPreview.stats.value }}
+          </div>
+          <div v-if="androidPreview.message.value" class="mini err">{{ androidPreview.message.value }}</div>
+          <img
+            v-if="androidPreview.frame.value"
+            :src="androidPreview.frame.value"
+            class="cast-frame"
+            :class="{ armed: androidPreview.control.value }"
+            alt="Android live frame"
+            v-on="androidPreview.mouse"
           />
         </div>
       </section>

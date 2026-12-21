@@ -37,7 +37,8 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sa
 .tag.off { background: #e2e8f0; color: #334155; }
 .preview-box { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .btn-row { display: flex; gap: 8px; margin-top: 8px; }
-.cast-frame { width: 100%; max-width: 280px; border-radius: 12px; margin-top: 10px; border: 1px solid var(--line); }
+.cast-frame { width: 100%; max-width: 280px; border-radius: 12px; margin-top: 10px; border: 1px solid var(--line); touch-action: none; }
+.cast-frame.armed { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2); cursor: pointer; }
 .field { display: grid; gap: 6px; margin-bottom: 12px; font-size: 13px; }
 .field input, .field select, .field textarea { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; font-family: inherit; }
 .mini-btn { padding: 3px 8px; font-size: 11px; }

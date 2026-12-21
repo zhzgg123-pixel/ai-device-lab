@@ -19,6 +19,7 @@ from . import billing, fleet, scheduler
 from .access import COOKIE, access, account, bad, project, role, sign_in
 from .coverage import build_report
 from .export import render_html
+from .android_preview import PIN as android_preview_pin, router as android_preview_router
 from .harmony_preview import PIN as preview_pin, router as preview_router
 
 
@@ -35,6 +36,7 @@ async def life(app):
 app = FastAPI(lifespan=life, docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(fleet.router)
 app.include_router(preview_router)
+app.include_router(android_preview_router)
 
 
 @app.middleware("http")
@@ -129,6 +131,7 @@ def home(u=Depends(account)):
         "hostAgentConfigured": bool(os.getenv("LAB_HOST_AGENT_URL", "").strip()),
         "physical": physical_capabilities(),
         "previewConfigured": preview_pin.is_file(),
+        "androidPreviewConfigured": android_preview_pin.is_file(),
         "tasks": tasks,
         "knowledge": kb,
     }
