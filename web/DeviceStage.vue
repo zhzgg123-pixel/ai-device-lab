@@ -324,7 +324,10 @@ onBeforeUnmount(() => {
                       <span>{{ row.cast.message.value || '正在连接真机…' }}</span>
                     </div>
                   </template>
-                  <img v-else-if="row.photo" :src="row.photo" alt="执行截图" class="real-screen" />
+                  <div v-else-if="row.photo" class="sim-shot-wrap">
+                    <img :src="row.photo" alt="模拟执行截图" class="real-screen" />
+                    <span class="sim-badge">模拟截图 · {{ row.verdict || 'DEMO' }}</span>
+                  </div>
                   <div v-else-if="row.live" class="wall" :class="'wall-' + i">
                     <div class="signals"><Signal :size="18" /><Wifi :size="17" /><BatteryFull :size="22" /></div>
                     <div class="wall-time">{{ stamp }}</div>
@@ -395,6 +398,9 @@ onBeforeUnmount(() => {
         </template>
         <template v-else-if="harmonyCast.enabled.value">
           HarmonyOS {{ harmonyCast.macLabel.value }} · {{ harmonyCast.control.value ? '鼠标控制已开启' : '只读预览中 · 点手机画面放大控制' }}
+        </template>
+        <template v-else-if="androidCast.message.value || harmonyCast.message.value">
+          <span class="err">{{ androidCast.message.value ? `Android：${androidCast.message.value}` : `HarmonyOS：${harmonyCast.message.value}` }}</span>
         </template>
         <template v-else>
           浏览器模拟与真机投屏严格分离 · 点「真机投屏」查看实机，点画面放大
@@ -537,6 +543,21 @@ onBeforeUnmount(() => {
   object-fit: contain;
   display: block;
   background: #0b1020;
+}
+.sim-shot-wrap { position: relative; width: 100%; height: 100%; }
+.sim-badge {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  padding: 5px 14px;
+  border-radius: 99px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
 }
 .gone {
   height: 100%;

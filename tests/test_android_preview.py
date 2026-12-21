@@ -80,3 +80,51 @@ def test_connected_adb_marks_mdns_tls_as_tcp(monkeypatch):
         "adb-SYNTH1234-abc._adb-tls-connect._tcp": "TCP",
         "SYNTHUSB5678": "USB",
     }
+
+
+def test_connect_live_ignores_early_ping_message(tmp_path):
+    import asyncio
+    import time
+
+    class FakeBridge:
+        stage = "lan"
+
+        def open(self, cfg, source):
+            time.sleep(0.15)
+            return "LIVE TCP 1080 2400 DemoPhone"
+
+        def cancel(self):
+            pass
+
+    class FakeWS:
+        query_params = {"progress": "1"}
+
+        def __init__(self):
+            self.sent = []
+            self._events = [{"type": "websocket.receive", "text": "ping"}]
+
+        async def receive(self):
+            if self._events:
+                await asyncio.sleep(0.02)
+                return self._events.pop(0)
+            await asyncio.sleep(5)
+            return {"type": "websocket.disconnect"}
+
+        async def send_json(self, data):
+            self.sent.append(data)
+
+    cfg = android_preview.PreviewConfig(
+        ssh_config="unused",
+        ssh_alias="mac-host.example",
+        jump_alias="",
+        lan="mac-mini.local",
+        target="192.0.2.10:5555",
+        udid_sha256="c" * 64,
+        screen_width=0,
+        screen_height=0,
+        allowed_scales=(),
+    )
+    ws = FakeWS()
+    result = asyncio.run(android_preview.connect_live(ws, FakeBridge(), cfg))
+    assert result == "LIVE TCP 1080 2400 DemoPhone"
+    assert {"connecting": "lan"} in ws.sent

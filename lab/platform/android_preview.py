@@ -89,7 +89,11 @@ async def connect_live(ws: WebSocket, bridge: MacBridge, cfg: PreviewConfig):
         while not opening.done():
             await asyncio.wait((opening, disconnected), timeout=0.2, return_when=asyncio.FIRST_COMPLETED)
             if disconnected.done():
-                raise WebSocketDisconnect()
+                msg = disconnected.result()
+                if msg.get("type") == "websocket.disconnect":
+                    raise WebSocketDisconnect()
+                # Ignore early heartbeats/control frames sent while SSH/scrcpy is still connecting.
+                disconnected = asyncio.create_task(ws.receive())
             stage = bridge.stage
             if stage and stage != previous and ws.query_params.get("progress") == "1":
                 await ws.send_json({"connecting": stage})

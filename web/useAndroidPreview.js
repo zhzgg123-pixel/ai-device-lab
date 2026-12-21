@@ -142,6 +142,8 @@ export function useAndroidPreview(allowed) {
   function closeSocket() {
     clearInterval(beat)
     clearInterval(fpsTimer)
+    beat = null
+    fpsTimer = null
     release()
     echoes.length = 0
     fps.value = null
@@ -177,11 +179,7 @@ export function useAndroidPreview(allowed) {
     frameCount = 0
 
     ws.onopen = () => {
-      beat = setInterval(() => send('ping'), 2000)
-      fpsTimer = setInterval(() => {
-        fps.value = frameCount
-        frameCount = 0
-      }, 1000)
+      // Wait for metadata JSON before starting heartbeat pings (backend treats pre-meta messages as disconnect on older builds).
     }
 
     ws.onmessage = e => {
@@ -199,6 +197,14 @@ export function useAndroidPreview(allowed) {
         height.value = meta.height || 0
         operable.value = Boolean(width.value && height.value)
         message.value = ''
+        if (!beat) {
+          send('ping')
+          beat = setInterval(() => send('ping'), 2000)
+          fpsTimer = setInterval(() => {
+            fps.value = frameCount
+            frameCount = 0
+          }, 1000)
+        }
         return
       }
       if (e.data.byteLength === 0 && echoes.length) {
