@@ -45,7 +45,7 @@ def build_report(conn, task_id: str) -> dict:
     overall = summarize_verdict(verdicts) if verdicts else (task["verdict"] or "NOT_RUN")
     items = []
     for j in jobs:
-        ev = rows(conn, "SELECT name,digest,size,mime FROM evidence WHERE delivery=?", (j["lease"],)) if j["lease"] else []
+        ev = rows(conn, "SELECT delivery,name,digest,size,mime FROM evidence WHERE delivery=?", (j["lease"],)) if j["lease"] else []
         items.append(
             {
                 "id": j["id"],

@@ -1,8 +1,19 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
-import { useAndroidPreview } from './useAndroidPreview.js'
-import { useHarmonyPreview } from './useHarmonyPreview.js'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import {
+  ArrowLeft,
+  Box,
+  ExternalLink,
+  History,
+  MonitorSmartphone,
+  PanelsTopLeft,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+} from '@lucide/vue'
+import DeviceStage from './DeviceStage.vue'
 
+const view = ref('desk') // 'desk' | 'history' | 'fleet'
 const home = ref(null)
 const selectedTarget = ref('target-demo-v1-bug')
 const selectedDevices = ref(['android'])
@@ -10,15 +21,23 @@ const aiMode = ref('agy')
 const agyInfo = ref({ ready: false, models: [], client: '', reason: '' })
 const selectedModel = ref('')
 const maxRounds = ref(2)
-const requestText = ref('Verify free-item split-pay pricing and personal coupon isolation. Check for missing edge cases after Round 1.')
+const requestText = ref(
+  'Verify free-item split-pay pricing and personal coupon isolation. Check for missing edge cases after Round 1.'
+)
 const taskTitle = ref('AI Checkout Verification')
 const activeTask = ref(null)
+const shotModal = ref(null)
 const error = ref('')
 const busy = ref(false)
-const canPreview = computed(() => Boolean(home.value?.previewConfigured && home.value?.user?.id === 'local'))
-const canAndroidPreview = computed(() => Boolean(home.value?.androidPreviewConfigured && home.value?.user?.id === 'local'))
-const preview = useHarmonyPreview(canPreview)
-const androidPreview = useAndroidPreview(canAndroidPreview)
+let pollTimer = null
+
+const tabs = [
+  ['desk', '工作台', PanelsTopLeft],
+  ['history', '验收记录', History],
+  ['fleet', '真机池', MonitorSmartphone],
+]
+
+const isLocalAdmin = computed(() => home.value?.user?.id === 'local')
 
 async function api(path, opts = {}) {
   const res = await fetch(path, {
@@ -89,9 +108,7 @@ async function submitTask() {
 
 async function openTask(id) {
   activeTask.value = await api(`/api/tasks/${id}`)
-  if (activeTask.value.task.status === 'running') {
-    setTimeout(() => openTask(id), 1500)
-  }
+  view.value = 'desk'
 }
 
 function toggleDevice(id) {
@@ -100,269 +117,334 @@ function toggleDevice(id) {
     : [...selectedDevices.value, id]
 }
 
+function verdictClass(v) {
+  if (v === 'PASS') return 'ok'
+  if (v === 'FAIL') return 'bad'
+  if (v === 'BLOCKED' || v === 'INCONCLUSIVE') return 'warn'
+  return 'off'
+}
+
 onMounted(async () => {
   await signInTicket().catch(e => { error.value = e.message })
   await loadHome()
   await loadAgyModels(false)
+  pollTimer = setInterval(async () => {
+    if (!home.value) return
+    await loadHome()
+    if (activeTask.value?.task?.status === 'running') {
+      activeTask.value = await api(`/api/tasks/${activeTask.value.task.id}`).catch(() => activeTask.value)
+    }
+  }, 2200)
 })
+onBeforeUnmount(() => clearInterval(pollTimer))
 </script>
 
 <template>
-  <div class="shell">
+  <div class="app-shell">
     <header class="topbar">
-      <div>
-        <h1>AI Device Lab</h1>
-        <p class="muted">Multi-device QA workbench · Dual-model review · Live HarmonyOS preview</p>
+      <button class="wordmark" @click="view = 'desk'; activeTask = null">
+        <span class="brand"><Box :size="22" stroke-width="2.1" /></span>
+        <strong>AI Device <span>Lab</span></strong>
+      </button>
+      <nav>
+        <button
+          v-for="[id, label, icon] in tabs"
+          :key="id"
+          :class="{ selected: view === id }"
+          @click="view = id"
+        >
+          <component :is="icon" :size="16" /> {{ label }}
+        </button>
+      </nav>
+      <div class="rightbar" v-if="home">
+        <span class="status-chip" :class="agyInfo.ready ? 'ok' : 'off'">
+          <Sparkles :size="13" /> {{ agyInfo.ready ? `agy ${agyInfo.client}` : 'agy 未就绪' }}
+        </span>
+        <span class="project-label"><i class="dot blue" />{{ home.project?.name }}</span>
+        <span class="avatar">{{ home.user?.id === 'local' ? '我' : (home.user?.name || 'U')[0] }}</span>
       </div>
-      <div class="pill" v-if="home">{{ home.user?.name }}</div>
     </header>
 
     <div v-if="error" class="alert">{{ error }}</div>
 
-    <main v-if="home" class="grid">
-      <section class="panel">
-        <h2>Simulated Viewports</h2>
-        <div class="devices">
-          <div class="device-card" v-for="d in home.simulatedDevices" :key="d.id">
-            <div class="row">
-              <strong>{{ d.label }}</strong>
-              <span class="tag" :class="d.online ? 'ok' : 'off'">{{ d.online ? 'online' : 'offline' }}</span>
-            </div>
-            <div class="mini muted">Simulated Chromium viewport · {{ d.stats?.viewport?.join('×') || '-' }} · viewer: {{ d.viewerMode }}</div>
-          </div>
-        </div>
+    <!-- Main Workbench (Codex Hardware Stage + Right Compose/Report Panel) -->
+    <main v-if="home && view === 'desk'" class="workspace">
+      <DeviceStage
+        :simulated-devices="home.simulatedDevices"
+        :physical-devices="home.physicalDevices"
+        :active-task="activeTask"
+        :android-configured="home.androidPreviewConfigured"
+        :harmony-configured="home.previewConfigured"
+        :is-local-admin="isLocalAdmin"
+        @open-pool="view = 'fleet'"
+        @open-shot="shotModal = $event"
+      />
 
-        <h2 class="section-gap">Physical Device Pool</h2>
-        <div class="devices">
-          <div class="device-card physical" v-for="d in home.physicalDevices" :key="d.id">
-            <div class="row">
-              <strong>{{ d.label }}</strong>
-              <span>
-                <span class="tag" :class="d.viewerMode === 'read-only' ? 'warn' : d.viewerMode === 'manual' ? 'info' : 'off'">
-                  {{ d.viewerMode === 'read-only' ? 'READ-ONLY' : d.viewerMode === 'manual' ? 'MANUAL' : 'IDLE' }}
-                </span>
-                <span class="tag" :class="d.online ? 'ok' : 'off'">{{ d.state }}</span>
-              </span>
-            </div>
-            <div class="mini muted">
-              {{ d.family }} · {{ d.stats?.transport || 'unknown' }} · <code>{{ d.id }}</code>
-            </div>
+      <aside class="sidepanel">
+        <!-- Compose New Verification Task -->
+        <div v-if="!activeTask" class="pane">
+          <div class="pane-head">
+            <h2>发起验收任务</h2>
+            <span class="muted">支持自然语言 + 盲审补测</span>
           </div>
-          <div class="device-card physical" v-if="!home.physicalDevices?.length">
-            <div class="row">
-              <strong>No physical devices reported</strong>
-              <span class="tag off">{{ home.hostAgentConfigured ? 'waiting' : 'agent not configured' }}</span>
-            </div>
-            <div class="mini muted">
-              Start <code>python -m lab.host_agent.server</code> next to the USB Hub and set <code>LAB_HOST_AGENT_URL</code> on the node.
-            </div>
-          </div>
-          <div class="device-card physical" v-for="(info, key) in home.physical" :key="key">
-            <div class="row">
-              <strong>{{ info.tool }}</strong>
-              <span class="tag off">{{ info.state }}</span>
-            </div>
-            <div class="mini muted">Driver boundary (fail-closed until commissioned on real hardware)</div>
-          </div>
-        </div>
 
-        <div class="preview-box">
-          <div class="row">
-            <strong>HarmonyOS Live Preview</strong>
-            <span class="tag" :class="home.previewConfigured ? 'ok' : 'off'">
-              {{ home.previewConfigured ? 'configured' : 'not configured' }}
-            </span>
+          <div class="field">
+            <span>执行引擎</span>
+            <div class="seg">
+              <button type="button" :class="{ active: aiMode === 'agy' }" @click="aiMode = 'agy'">
+                <Sparkles :size="14" /> agy CLI (Gemini)
+              </button>
+              <button type="button" :class="{ active: aiMode === 'direct' }" @click="aiMode = 'direct'">
+                直接执行（无 AI）
+              </button>
+            </div>
           </div>
-          <p class="mini muted">
-            Configured via <code>var/platform/harmony-preview.json</code>. View-only by default; automated runs are isolated from manual touch control.
-          </p>
-          <div class="btn-row">
-            <button @click="preview.start" :disabled="!canPreview || preview.enabled.value">Start Live Cast</button>
-            <button @click="preview.stop" :disabled="!preview.enabled.value">Stop</button>
-            <button
-              v-if="preview.operable.value"
-              @click="preview.arm(!preview.control.value)"
-            >{{ preview.control.value ? 'Disable Mouse Control' : 'Enable Mouse Control' }}</button>
-          </div>
-          <div v-if="preview.enabled.value" class="mini muted">
-            {{ preview.macLabel.value }} {{ preview.stats.value }}
-          </div>
-          <div v-if="preview.message.value" class="mini err">{{ preview.message.value }}</div>
-          <img
-            v-if="preview.frame.value"
-            :src="preview.frame.value"
-            class="cast-frame"
-            alt="HarmonyOS live frame"
-            v-on="preview.mouse"
-          />
-        </div>
 
-        <div class="preview-box">
-          <div class="row">
-            <strong>Android Live Preview (scrcpy)</strong>
-            <span class="tag" :class="home.androidPreviewConfigured ? 'ok' : 'off'">
-              {{ home.androidPreviewConfigured ? 'configured' : 'not configured' }}
-            </span>
+          <div class="field" v-if="aiMode === 'agy'">
+            <div class="row between">
+              <span>Gemini 模型</span>
+              <button type="button" class="link-btn" @click="loadAgyModels(true)">
+                <RefreshCw :size="12" /> 刷新
+              </button>
+            </div>
+            <div class="row gap8">
+              <select v-model="selectedModel" :disabled="!agyInfo.ready" style="flex: 1">
+                <option v-for="m in agyInfo.models" :key="m" :value="m">{{ m }}</option>
+              </select>
+              <select v-model.number="maxRounds" style="width: 112px">
+                <option :value="1">1 轮</option>
+                <option :value="2">2 轮补测</option>
+              </select>
+            </div>
+            <span v-if="!agyInfo.ready" class="err mini">{{ agyInfo.reason || '请在终端运行 agy 登录' }}</span>
           </div>
-          <p class="mini muted">
-            Configured via <code>var/platform/android-preview.json</code>. Streams H.264 via <code>scrcpy-server</code> + <code>ffmpeg</code>; click/drag/scroll use native <code>input motionevent</code>.
-          </p>
-          <div class="btn-row">
-            <button @click="androidPreview.start" :disabled="!canAndroidPreview || androidPreview.enabled.value">Start Live Cast</button>
-            <button @click="androidPreview.stop" :disabled="!androidPreview.enabled.value">Stop</button>
-            <button v-if="androidPreview.enabled.value" @click="androidPreview.quality">
-              {{ androidPreview.clear.value ? 'Switch to Smooth' : 'Switch to Clear' }}
-            </button>
-            <button
-              v-if="androidPreview.operable.value"
-              @click="androidPreview.arm(!androidPreview.control.value)"
-            >{{ androidPreview.control.value ? 'Disable Mouse Control' : 'Enable Mouse Control' }}</button>
-          </div>
-          <div v-if="androidPreview.enabled.value" class="mini muted">
-            {{ androidPreview.macLabel.value }} {{ androidPreview.stats.value }}
-          </div>
-          <div v-if="androidPreview.message.value" class="mini err">{{ androidPreview.message.value }}</div>
-          <img
-            v-if="androidPreview.frame.value"
-            :src="androidPreview.frame.value"
-            class="cast-frame"
-            :class="{ armed: androidPreview.control.value }"
-            alt="Android live frame"
-            v-on="androidPreview.mouse"
-          />
-        </div>
-      </section>
 
-      <section class="panel">
-        <h2>Run Verification</h2>
-        <div class="field">
-          <span>Engine</span>
-          <div class="chips">
-            <button type="button" :class="{ active: aiMode === 'agy' }" @click="aiMode = 'agy'">agy CLI (Gemini)</button>
-            <button type="button" :class="{ active: aiMode === 'direct' }" @click="aiMode = 'direct'">Direct (No AI)</button>
-          </div>
-        </div>
-        <div class="field" v-if="aiMode === 'agy'">
-          <div class="row">
-            <span>Gemini model ({{ agyInfo.ready ? `agy ${agyInfo.client}` : 'not ready' }})</span>
-            <button type="button" class="mini-btn" @click="loadAgyModels(true)">Refresh</button>
-          </div>
-          <select v-model="selectedModel" :disabled="!agyInfo.ready">
-            <option v-for="m in agyInfo.models" :key="m" :value="m">{{ m }}</option>
-          </select>
-          <span v-if="!agyInfo.ready" class="mini err">{{ agyInfo.reason || 'Run agy in your terminal to sign in.' }}</span>
-        </div>
-        <div class="field" v-if="aiMode === 'agy'">
-          <span>Max rounds (1 = plan only, 2 = plan + blind review + follow-up)</span>
-          <select v-model.number="maxRounds">
-            <option :value="1">1 round</option>
-            <option :value="2">2 rounds</option>
-          </select>
-        </div>
-        <label class="field">
-          <span>Target build</span>
-          <select v-model="selectedTarget">
-            <option v-for="t in home.targets" :key="t.id" :value="t.id">{{ t.name }}</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>Task title</span>
-          <input v-model="taskTitle" />
-        </label>
-        <label class="field" v-if="aiMode === 'agy'">
-          <span>Natural-language test request</span>
-          <textarea v-model="requestText" rows="3"></textarea>
-        </label>
-        <div class="field">
-          <span>Viewport slots (simulated)</span>
-          <div class="chips">
-            <button
-              v-for="id in ['android', 'harmony', 'ios']"
-              :key="id"
-              type="button"
-              :class="{ active: selectedDevices.includes(id) }"
-              @click="toggleDevice(id)"
-            >{{ id }}</button>
-          </div>
-        </div>
-        <button class="primary" :disabled="busy || !selectedDevices.length || (aiMode === 'agy' && !agyInfo.ready)" @click="submitTask">
-          {{ busy ? 'Submitting…' : aiMode === 'agy' ? 'Start AI Run (agy CLI)' : 'Start Direct Run' }}
-        </button>
+          <label class="field">
+            <span>测试对象</span>
+            <select v-model="selectedTarget">
+              <option v-for="t in home.targets" :key="t.id" :value="t.id">{{ t.name }}</option>
+            </select>
+          </label>
 
-        <h3>Recent Tasks</h3>
-        <div class="task-list">
-          <button class="task-item" v-for="t in home.tasks" :key="t.id" @click="openTask(t.id)">
-            <span>{{ t.title }}</span>
-            <span class="tag" :class="t.verdict === 'PASS' ? 'ok' : t.verdict === 'FAIL' ? 'bad' : 'off'">
-              {{ t.verdict || t.status }}
-            </span>
+          <label class="field">
+            <span>任务标题</span>
+            <input v-model="taskTitle" />
+          </label>
+
+          <label class="field" v-if="aiMode === 'agy'">
+            <span>自然语言测试要求</span>
+            <textarea v-model="requestText" rows="4" placeholder="用大白话描述想测的功能、重点和边界…"></textarea>
+          </label>
+
+          <div class="field">
+            <span>模拟浏览器档位（真机池见顶部「真机池」）</span>
+            <div class="seg">
+              <button
+                v-for="id in ['android', 'harmony', 'ios']"
+                :key="id"
+                type="button"
+                :class="{ active: selectedDevices.includes(id) }"
+                @click="toggleDevice(id)"
+              >{{ id }}</button>
+            </div>
+          </div>
+
+          <button
+            class="primary-cta"
+            :disabled="busy || !selectedDevices.length || (aiMode === 'agy' && !agyInfo.ready)"
+            @click="submitTask"
+          >
+            {{ busy ? '正在提交…' : aiMode === 'agy' ? '开始 AI 验收（agy CLI）' : '开始直接执行' }}
           </button>
-          <p v-if="!home.tasks.length" class="mini muted">No runs yet. Try running both Clean and Seeded Bug targets.</p>
-        </div>
-      </section>
 
-      <section class="panel wide" v-if="activeTask">
-        <div class="row">
-          <h2>{{ activeTask.task.title }}</h2>
-          <div>
-            <span class="tag" :class="activeTask.verdict === 'PASS' ? 'ok' : activeTask.verdict === 'FAIL' ? 'bad' : 'off'">
-              {{ activeTask.verdict }}
-            </span>
-            <a class="export-link" :href="`/api/tasks/${activeTask.task.id}/report.html`" target="_blank">Export HTML</a>
+          <div class="sub-section" v-if="home.tasks?.length">
+            <h3>最近任务</h3>
+            <button class="hist-row" v-for="t in home.tasks.slice(0, 6)" :key="t.id" @click="openTask(t.id)">
+              <span class="truncate">{{ t.title }}</span>
+              <span class="tag" :class="verdictClass(t.verdict)">{{ t.verdict || t.status }}</span>
+            </button>
           </div>
         </div>
-        <p class="mini muted">
-          {{ activeTask.scopeNote }} · Engine: <strong>{{ activeTask.aiMode }}</strong>
-          <span v-if="activeTask.model"> · Model: <code>{{ activeTask.model }}</code></span>
-          · Phase: <strong>{{ activeTask.task.phase }}</strong>
-        </p>
-        <p v-if="activeTask.task.reason" class="mini err">{{ activeTask.task.reason }}</p>
-        <table class="tbl">
+
+        <!-- Active Task Detail & Report -->
+        <div v-else class="pane">
+          <div class="row between">
+            <button class="link-btn" @click="activeTask = null">
+              <ArrowLeft :size="14" /> 返回新建
+            </button>
+            <a class="link-btn" :href="`/api/tasks/${activeTask.task.id}/report.html`" target="_blank">
+              导出 HTML <ExternalLink :size="13" />
+            </a>
+          </div>
+
+          <div class="task-header">
+            <h2>{{ activeTask.task.title }}</h2>
+            <span class="tag" :class="verdictClass(activeTask.verdict)">{{ activeTask.verdict }}</span>
+          </div>
+
+          <p class="mini muted">
+            引擎：<b>{{ activeTask.aiMode }}</b>
+            <span v-if="activeTask.model"> · <code>{{ activeTask.model }}</code></span>
+            · 阶段：<b>{{ activeTask.task.phase }}</b>
+          </p>
+          <p class="scope-box">{{ activeTask.scopeNote }}</p>
+          <p v-if="activeTask.task.reason" class="err mini">{{ activeTask.task.reason }}</p>
+
+          <div class="kpi-row">
+            <div class="kpi"><b>{{ activeTask.counts.total }}</b><span>总用例</span></div>
+            <div class="kpi ok"><b>{{ activeTask.counts.pass }}</b><span>通过</span></div>
+            <div class="kpi bad"><b>{{ activeTask.counts.fail }}</b><span>失败</span></div>
+            <div class="kpi warn"><b>{{ activeTask.counts.blocked + activeTask.counts.inconclusive }}</b><span>阻断/待定</span></div>
+          </div>
+
+          <h3>执行明细</h3>
+          <div class="job-list">
+            <div class="job-card" v-for="j in activeTask.jobs" :key="j.id">
+              <div class="row between">
+                <b>R{{ j.round }} · {{ j.scenario }}</b>
+                <span class="tag" :class="verdictClass(j.verdict)">{{ j.verdict || j.status }}</span>
+              </div>
+              <div class="mini muted">{{ j.device }} · {{ j.summary }}</div>
+              <div v-if="(j.evidence || []).some(f => f.mime?.startsWith('image/') && f.delivery)" class="shot-row">
+                <button
+                  v-for="f in j.evidence.filter(e => e.mime?.startsWith('image/') && e.delivery)"
+                  :key="f.name"
+                  class="shot-chip"
+                  @click="shotModal = { url: `/api/evidence/${f.delivery}/${f.name}`, title: `${j.device} · R${j.round} ${j.scenario} · ${f.name}` }"
+                >
+                  <img :src="`/api/evidence/${f.delivery}/${f.name}`" :alt="f.name" />
+                  <span>{{ f.name }}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="activeTask.reviews?.length" class="sub-section">
+            <h3>独立盲审意见</h3>
+            <div class="review-card" v-for="rv in activeTask.reviews" :key="rv.round">
+              <div class="row between">
+                <b>第 {{ rv.round }} 轮盲审</b>
+                <span class="tag" :class="verdictClass(rv.observations?.verdictOpinion)">
+                  {{ rv.observations?.verdictOpinion }}
+                </span>
+              </div>
+              <p class="mini">{{ rv.observations?.summary }}</p>
+            </div>
+          </div>
+
+          <div v-if="activeTask.calls?.length" class="sub-section">
+            <h3>模型调用回执</h3>
+            <table class="mini-tbl">
+              <thead>
+                <tr><th>轮次</th><th>角色</th><th>实际模型</th><th>耗时</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="cl in activeTask.calls" :key="cl.id">
+                  <td>R{{ cl.round }}</td>
+                  <td>{{ cl.role }}</td>
+                  <td><code>{{ cl.receipt?.actual || '-' }}</code></td>
+                  <td>{{ cl.receipt?.elapsed_ms ?? '-' }} ms</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div v-if="activeTask.gaps?.length" class="sub-section">
+            <h3>未测缺口</h3>
+            <ul class="gap-list">
+              <li v-for="(g, i) in activeTask.gaps" :key="i">{{ g }}</li>
+            </ul>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- History View -->
+    <main v-else-if="home && view === 'history'" class="page-wrap">
+      <div class="card-block">
+        <h2>验收记录</h2>
+        <table class="full-tbl">
           <thead>
-            <tr><th>Round</th><th>Scenario</th><th>Slot</th><th>Verdict</th><th>Summary</th></tr>
+            <tr><th>任务</th><th>测试对象</th><th>状态</th><th>结论</th><th>操作</th></tr>
           </thead>
           <tbody>
-            <tr v-for="j in activeTask.jobs" :key="j.id">
-              <td>R{{ j.round }}</td>
-              <td>{{ j.scenario }}</td>
-              <td>{{ j.device }}</td>
-              <td><span class="tag" :class="j.verdict === 'PASS' ? 'ok' : j.verdict === 'FAIL' ? 'bad' : 'off'">{{ j.verdict }}</span></td>
-              <td>{{ j.summary }}</td>
+            <tr v-for="t in home.tasks" :key="t.id">
+              <td>{{ t.title }}</td>
+              <td>{{ t.targetName }}</td>
+              <td>{{ t.status }}</td>
+              <td><span class="tag" :class="verdictClass(t.verdict)">{{ t.verdict || t.status }}</span></td>
+              <td><button class="link-btn" @click="openTask(t.id)">查看详情</button></td>
             </tr>
           </tbody>
         </table>
-        <div v-if="activeTask.reviews?.length" class="sub-block">
-          <h3>Independent Blind Reviews</h3>
-          <div class="review-card" v-for="rv in activeTask.reviews" :key="rv.round">
-            <strong>R{{ rv.round }} · {{ rv.observations?.verdictOpinion }}</strong>
-            <p class="mini">{{ rv.observations?.summary }}</p>
+        <p v-if="!home.tasks?.length" class="muted mini" style="margin-top: 10px">暂无记录，去工作台发起第一轮验收吧。</p>
+      </div>
+    </main>
+
+    <!-- Fleet / Device Pool View -->
+    <main v-else-if="home && view === 'fleet'" class="page-wrap">
+      <div class="fleet-grid">
+        <div class="card-block">
+          <h2>真机池（Physical Device Pool）</h2>
+          <p class="mini muted" style="margin-bottom: 12px">
+            运行 <code>python -m lab.host_agent.server</code> 在接有 USB Hub 的 Mac mini 上，并配置 Node 的 <code>LAB_HOST_AGENT_URL</code>。AI 执行任务期间画面锁定为只读（READ-ONLY），防止人工抢控。
+          </p>
+          <div class="pool-list">
+            <div class="pool-item" v-for="d in home.physicalDevices" :key="d.id">
+              <div>
+                <strong>{{ d.label }}</strong>
+                <div class="mini muted">{{ d.family }} · {{ d.stats?.transport || 'unknown' }} · <code>{{ d.id }}</code></div>
+              </div>
+              <div>
+                <span class="tag" :class="d.viewerMode === 'read-only' ? 'warn' : d.viewerMode === 'manual' ? 'info' : 'off'">
+                  {{ d.viewerMode.toUpperCase() }}
+                </span>
+                <span class="tag" :class="d.online ? 'ok' : 'off'">{{ d.state }}</span>
+              </div>
+            </div>
+            <div class="pool-item" v-if="!home.physicalDevices?.length">
+              <div>
+                <strong>暂未上报真机到动态池</strong>
+                <div class="mini muted">本机实时投屏配置：Android {{ home.androidPreviewConfigured ? '已配置' : '未配置' }} · HarmonyOS {{ home.previewConfigured ? '已配置' : '未配置' }}</div>
+              </div>
+              <span class="tag off">{{ home.hostAgentConfigured ? 'waiting' : 'agent not configured' }}</span>
+            </div>
           </div>
         </div>
-        <div v-if="activeTask.calls?.length" class="sub-block">
-          <h3>Model Calls &amp; Receipts</h3>
-          <table class="tbl">
-            <thead>
-              <tr><th>Round</th><th>Role</th><th>Requested</th><th>Actual</th><th>State</th><th>Elapsed</th></tr>
-            </thead>
-            <tbody>
-              <tr v-for="cl in activeTask.calls" :key="cl.id">
-                <td>R{{ cl.round }}</td>
-                <td>{{ cl.role }}</td>
-                <td><code>{{ cl.model }}</code></td>
-                <td><code>{{ cl.receipt?.actual || '-' }}</code></td>
-                <td>{{ cl.state }}</td>
-                <td>{{ cl.receipt?.elapsed_ms ?? '-' }} ms</td>
-              </tr>
-            </tbody>
-          </table>
+
+        <div class="card-block">
+          <h2>模拟视口（Simulated Viewports）</h2>
+          <div class="pool-list">
+            <div class="pool-item" v-for="d in home.simulatedDevices" :key="d.id">
+              <div>
+                <strong>{{ d.label }}</strong>
+                <div class="mini muted">Chromium 视口 · {{ d.stats?.viewport?.join('×') || '-' }}</div>
+              </div>
+              <span class="tag" :class="d.online ? 'ok' : 'off'">{{ d.online ? 'online' : 'offline' }}</span>
+            </div>
+          </div>
         </div>
-        <div v-if="activeTask.gaps?.length" class="sub-block">
-          <h3>Remaining Gaps</h3>
-          <ul class="mini">
-            <li v-for="(g, i) in activeTask.gaps" :key="i">{{ g }}</li>
-          </ul>
+
+        <div class="card-block wide">
+          <h2>真机自动执行驱动边界</h2>
+          <div class="driver-grid">
+            <div class="pool-item" v-for="(info, key) in home.physical" :key="key">
+              <div>
+                <strong><ShieldCheck :size="14" /> {{ info.tool }}</strong>
+                <div class="mini muted">{{ info.missing }}</div>
+              </div>
+              <span class="tag off">{{ info.state }}</span>
+            </div>
+          </div>
         </div>
-      </section>
+      </div>
     </main>
+
+    <div v-if="shotModal" class="modal-mask" @click.self="shotModal = null">
+      <div class="shot-box">
+        <div class="row between"><b>{{ shotModal.title }}</b><button class="link-btn" @click="shotModal = null">关闭</button></div>
+        <img :src="shotModal.url" :alt="shotModal.title" />
+      </div>
+    </div>
   </div>
 </template>
