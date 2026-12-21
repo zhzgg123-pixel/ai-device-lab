@@ -12,6 +12,20 @@ import {
   Sparkles,
 } from '@lucide/vue'
 import DeviceStage from './DeviceStage.vue'
+import {
+  aiModeLabel,
+  deviceLabel,
+  DRIVER_DESC_LABELS,
+  DRIVER_STATE_LABELS,
+  fileLabel,
+  phaseLabel,
+  roleLabel,
+  scenarioDesc,
+  scenarioLabel,
+  scopeLabel,
+  summaryLabel,
+  verdictLabel,
+} from './labels.js'
 
 const view = ref('desk') // 'desk' | 'history' | 'fleet'
 const home = ref(null)
@@ -22,9 +36,9 @@ const agyInfo = ref({ ready: false, models: [], client: '', reason: '' })
 const selectedModel = ref('')
 const maxRounds = ref(2)
 const requestText = ref(
-  'Verify free-item split-pay pricing and personal coupon isolation. Check for missing edge cases after Round 1.'
+  '重点验证 0 元免费商品切换到双人分账并离开重进后的双方应付金额，同时核对个人优惠券是否误摊到对方账单；如果首轮发现异常或未测边界，请在第二轮自主补充零元券和重进边界用例，最后汇总未测缺口。'
 )
-const taskTitle = ref('AI Checkout Verification')
+const taskTitle = ref('免费商品分账与个人券隔离验收')
 const activeTask = ref(null)
 const shotModal = ref(null)
 const error = ref('')
@@ -245,7 +259,7 @@ onBeforeUnmount(() => clearInterval(pollTimer))
                 type="button"
                 :class="{ active: selectedDevices.includes(id) }"
                 @click="toggleDevice(id)"
-              >{{ id }}</button>
+              >{{ deviceLabel(id) }}</button>
             </div>
           </div>
 
@@ -261,7 +275,7 @@ onBeforeUnmount(() => clearInterval(pollTimer))
             <h3>最近任务</h3>
             <button class="hist-row" v-for="t in home.tasks.slice(0, 6)" :key="t.id" @click="openTask(t.id)">
               <span class="truncate">{{ t.title }}</span>
-              <span class="tag" :class="verdictClass(t.verdict)">{{ t.verdict || t.status }}</span>
+              <span class="tag" :class="verdictClass(t.verdict)">{{ verdictLabel(t.verdict || t.status) }}</span>
             </button>
           </div>
         </div>
@@ -279,15 +293,15 @@ onBeforeUnmount(() => clearInterval(pollTimer))
 
           <div class="task-header">
             <h2>{{ activeTask.task.title }}</h2>
-            <span class="tag" :class="verdictClass(activeTask.verdict)">{{ activeTask.verdict }}</span>
+            <span class="tag" :class="verdictClass(activeTask.verdict)">{{ verdictLabel(activeTask.verdict) }}</span>
           </div>
 
           <p class="mini muted">
-            引擎：<b>{{ activeTask.aiMode }}</b>
+            引擎：<b>{{ aiModeLabel(activeTask.aiMode) }}</b>
             <span v-if="activeTask.model"> · <code>{{ activeTask.model }}</code></span>
-            · 阶段：<b>{{ activeTask.task.phase }}</b>
+            · 阶段：<b>{{ phaseLabel(activeTask.task.phase) }}</b>
           </p>
-          <p class="scope-box">{{ activeTask.scopeNote }}</p>
+          <p class="scope-box">{{ scopeLabel(activeTask.scopeNote) }}</p>
           <p v-if="activeTask.task.reason" class="err mini">{{ activeTask.task.reason }}</p>
 
           <div class="kpi-row">
@@ -299,21 +313,22 @@ onBeforeUnmount(() => clearInterval(pollTimer))
 
           <h3>执行明细</h3>
           <div class="job-list">
-            <div class="job-card" v-for="j in activeTask.jobs" :key="j.id">
+            <div class="job-card" v-for="j in activeTask.jobs" :key="j.id" :title="scenarioDesc(j.scenario)">
               <div class="row between">
-                <b>R{{ j.round }} · {{ j.scenario }}</b>
-                <span class="tag" :class="verdictClass(j.verdict)">{{ j.verdict || j.status }}</span>
+                <b>第 {{ j.round }} 轮 · {{ scenarioLabel(j.scenario) }}</b>
+                <span class="tag" :class="verdictClass(j.verdict)">{{ verdictLabel(j.verdict || j.status) }}</span>
               </div>
-              <div class="mini muted">{{ j.device }} · {{ j.summary }}</div>
+              <div class="mini muted">{{ deviceLabel(j.device) }} · {{ summaryLabel(j.summary) }}</div>
+              <div class="case-id-note">{{ j.scenario }}</div>
               <div v-if="(j.evidence || []).some(f => f.mime?.startsWith('image/') && f.delivery)" class="shot-row">
                 <button
                   v-for="f in j.evidence.filter(e => e.mime?.startsWith('image/') && e.delivery)"
                   :key="f.name"
                   class="shot-chip"
-                  @click="shotModal = { url: `/api/evidence/${f.delivery}/${f.name}`, title: `${j.device} · R${j.round} ${j.scenario} · ${f.name}` }"
+                  @click="shotModal = { url: `/api/evidence/${f.delivery}/${f.name}`, title: `${deviceLabel(j.device)} · 第 ${j.round} 轮 ${scenarioLabel(j.scenario)} · ${fileLabel(f.name)}` }"
                 >
-                  <img :src="`/api/evidence/${f.delivery}/${f.name}`" :alt="f.name" />
-                  <span>{{ f.name }}</span>
+                  <img :src="`/api/evidence/${f.delivery}/${f.name}`" :alt="fileLabel(f.name)" />
+                  <span>{{ fileLabel(f.name) }}</span>
                 </button>
               </div>
             </div>
@@ -325,7 +340,7 @@ onBeforeUnmount(() => clearInterval(pollTimer))
               <div class="row between">
                 <b>第 {{ rv.round }} 轮盲审</b>
                 <span class="tag" :class="verdictClass(rv.observations?.verdictOpinion)">
-                  {{ rv.observations?.verdictOpinion }}
+                  {{ verdictLabel(rv.observations?.verdictOpinion) }}
                 </span>
               </div>
               <p class="mini">{{ rv.observations?.summary }}</p>
@@ -340,8 +355,8 @@ onBeforeUnmount(() => clearInterval(pollTimer))
               </thead>
               <tbody>
                 <tr v-for="cl in activeTask.calls" :key="cl.id">
-                  <td>R{{ cl.round }}</td>
-                  <td>{{ cl.role }}</td>
+                  <td>第 {{ cl.round }} 轮</td>
+                  <td>{{ roleLabel(cl.role) }}</td>
                   <td><code>{{ cl.receipt?.actual || '-' }}</code></td>
                   <td>{{ cl.receipt?.elapsed_ms ?? '-' }} ms</td>
                 </tr>
@@ -371,8 +386,8 @@ onBeforeUnmount(() => clearInterval(pollTimer))
             <tr v-for="t in home.tasks" :key="t.id">
               <td>{{ t.title }}</td>
               <td>{{ t.targetName }}</td>
-              <td>{{ t.status }}</td>
-              <td><span class="tag" :class="verdictClass(t.verdict)">{{ t.verdict || t.status }}</span></td>
+              <td>{{ verdictLabel(t.status) }}</td>
+              <td><span class="tag" :class="verdictClass(t.verdict)">{{ verdictLabel(t.verdict || t.status) }}</span></td>
               <td><button class="link-btn" @click="openTask(t.id)">查看详情</button></td>
             </tr>
           </tbody>
@@ -385,21 +400,21 @@ onBeforeUnmount(() => clearInterval(pollTimer))
     <main v-else-if="home && view === 'fleet'" class="page-wrap">
       <div class="fleet-grid">
         <div class="card-block">
-          <h2>真机池（Physical Device Pool）</h2>
+          <h2>真机池</h2>
           <p class="mini muted" style="margin-bottom: 12px">
-            运行 <code>python -m lab.host_agent.server</code> 在接有 USB Hub 的 Mac mini 上，并配置 Node 的 <code>LAB_HOST_AGENT_URL</code>。AI 执行任务期间画面锁定为只读（READ-ONLY），防止人工抢控。
+            在接有 USB Hub 的 Mac mini 上启动 <code>python -m lab.host_agent.server</code>，并在节点端配置 <code>LAB_HOST_AGENT_URL</code>。AI 自动执行任务期间，真机画面会自动锁定为只读，防止人工误触抢控。
           </p>
           <div class="pool-list">
             <div class="pool-item" v-for="d in home.physicalDevices" :key="d.id">
               <div>
                 <strong>{{ d.label }}</strong>
-                <div class="mini muted">{{ d.family }} · {{ d.stats?.transport || 'unknown' }} · <code>{{ d.id }}</code></div>
+                <div class="mini muted">{{ d.family }} · {{ d.stats?.transport || '未知' }} · <code>{{ d.id }}</code></div>
               </div>
               <div>
                 <span class="tag" :class="d.viewerMode === 'read-only' ? 'warn' : d.viewerMode === 'manual' ? 'info' : 'off'">
-                  {{ d.viewerMode.toUpperCase() }}
+                  {{ d.viewerMode === 'read-only' ? '只读锁定' : d.viewerMode === 'manual' ? '人工接管' : '空闲' }}
                 </span>
-                <span class="tag" :class="d.online ? 'ok' : 'off'">{{ d.state }}</span>
+                <span class="tag" :class="d.online ? 'ok' : 'off'">{{ d.online ? '在线' : '离线' }}</span>
               </div>
             </div>
             <div class="pool-item" v-if="!home.physicalDevices?.length">
@@ -407,20 +422,20 @@ onBeforeUnmount(() => clearInterval(pollTimer))
                 <strong>暂未上报真机到动态池</strong>
                 <div class="mini muted">本机实时投屏配置：Android {{ home.androidPreviewConfigured ? '已配置' : '未配置' }} · HarmonyOS {{ home.previewConfigured ? '已配置' : '未配置' }}</div>
               </div>
-              <span class="tag off">{{ home.hostAgentConfigured ? 'waiting' : 'agent not configured' }}</span>
+              <span class="tag off">{{ home.hostAgentConfigured ? '等待真机上报' : '未接入真机 Agent' }}</span>
             </div>
           </div>
         </div>
 
         <div class="card-block">
-          <h2>模拟视口（Simulated Viewports）</h2>
+          <h2>模拟浏览器视口</h2>
           <div class="pool-list">
             <div class="pool-item" v-for="d in home.simulatedDevices" :key="d.id">
               <div>
                 <strong>{{ d.label }}</strong>
                 <div class="mini muted">Chromium 视口 · {{ d.stats?.viewport?.join('×') || '-' }}</div>
               </div>
-              <span class="tag" :class="d.online ? 'ok' : 'off'">{{ d.online ? 'online' : 'offline' }}</span>
+              <span class="tag" :class="d.online ? 'ok' : 'off'">{{ d.online ? '在线' : '离线' }}</span>
             </div>
           </div>
         </div>
@@ -431,9 +446,9 @@ onBeforeUnmount(() => clearInterval(pollTimer))
             <div class="pool-item" v-for="(info, key) in home.physical" :key="key">
               <div>
                 <strong><ShieldCheck :size="14" /> {{ info.tool }}</strong>
-                <div class="mini muted">{{ info.missing }}</div>
+                <div class="mini muted">{{ DRIVER_DESC_LABELS[key] || info.missing }}</div>
               </div>
-              <span class="tag off">{{ info.state }}</span>
+              <span class="tag off">{{ DRIVER_STATE_LABELS[info.state] || info.state }}</span>
             </div>
           </div>
         </div>

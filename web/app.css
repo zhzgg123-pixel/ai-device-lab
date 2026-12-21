@@ -264,6 +264,7 @@ nav button.selected::after {
   padding: 8px 10px;
   background: #fafbfe;
 }
+.case-id-note { font-size: 11px; color: #94a3b8; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin-top: 2px; }
 .shot-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .shot-chip {
   padding: 3px 8px 3px 3px;

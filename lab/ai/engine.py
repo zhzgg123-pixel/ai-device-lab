@@ -135,6 +135,8 @@ def build_plan_prompt(request_text: str, release: str, allowed_devices: list[str
         "You are a test planner for AI Device Lab. Select the minimal high-value Round 1 plan "
         "using ONLY scenario IDs from the provided catalog and device IDs from allowed_devices.\n"
         "Respond strictly with JSON matching the schema. Keep reasoning concise.\n"
+        "Write human-readable fields (title, reasoning, gaps) in the same language as USER_REQUEST "
+        "(use plain Simplified Chinese when USER_REQUEST is Chinese). Keep JSON keys and scenario/device IDs exact.\n"
         "If the request asks for something not supported by the catalog, list it clearly in gaps.\n\n"
         f"USER_REQUEST:\n{request_text}\n\n"
         f"TARGET_RELEASE: {release}\n"
@@ -163,6 +165,8 @@ def build_blind_review_prompt(
         "You are given the user request, confirmed rules, and raw observed readings ONLY (no runner verdict).\n"
         "1. Judge verdict_opinion ('PASS', 'FAIL', or 'INCONCLUSIVE') strictly from the observed readings vs rules.\n"
         "2. List any missing coverage or ambiguous expectations in gaps.\n"
+        "Write human-readable fields (summary, followup_reason, gaps) in the same language as USER_REQUEST "
+        "(use plain Simplified Chinese when USER_REQUEST is Chinese). Keep JSON keys, verdict_opinion, and scenario IDs exact.\n"
         + (
             "3. Optionally pick 1-2 genuinely useful unrun scenario IDs from remaining_scenarios for Round 2 "
             "in followup_scenarios (or [] if coverage is sufficient). Do NOT invent new IDs.\n\n"

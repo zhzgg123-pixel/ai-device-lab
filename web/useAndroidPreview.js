@@ -17,14 +17,14 @@ export function useAndroidPreview(allowed) {
   const height = ref(0)
 
   const macLabel = computed(() =>
-    macRoute.value === 'jump' ? 'Jump relay' : macRoute.value === 'lan' ? 'LAN direct' : ''
+    macRoute.value === 'jump' ? '远程中转' : macRoute.value === 'lan' ? '局域网直连' : ''
   )
   const stats = computed(() =>
     [
-      route.value || 'Android',
+      route.value === 'USB' ? 'USB' : route.value === 'TCP' ? '无线' : '真机',
       width.value && height.value ? `${width.value}×${height.value}` : '',
-      fps.value === null ? '' : fps.value ? `${fps.value} FPS` : 'Static',
-      rtt.value === null ? '' : `RTT ${rtt.value} ms`,
+      fps.value === null ? '' : fps.value ? `${fps.value} 帧/秒` : '静止',
+      rtt.value === null ? '' : `往返 ${rtt.value} ms`,
     ]
       .filter(Boolean)
       .join(' · ')
@@ -165,12 +165,12 @@ export function useAndroidPreview(allowed) {
 
   function start() {
     if (!allowed.value) {
-      message.value = 'Android preview is not configured.'
+      message.value = '未配置安卓真机投屏'
       return
     }
     closeSocket()
     enabled.value = true
-    message.value = 'Connecting to Android device…'
+    message.value = '正在连接安卓真机…'
     const proto = location.protocol === 'https:' ? 'wss' : 'ws'
     const q = clear.value ? 'clear' : 'smooth'
     const ws = new WebSocket(`${proto}://${location.host}/api/android/live?progress=1&quality=${q}`)
@@ -187,7 +187,12 @@ export function useAndroidPreview(allowed) {
       if (typeof e.data === 'string') {
         const meta = JSON.parse(e.data)
         if (meta.connecting) {
-          message.value = `Connecting (${meta.connecting})…`
+          message.value =
+            meta.connecting === 'jump'
+              ? '正在通过远程中转连接 Mac mini…'
+              : meta.connecting === 'phone'
+                ? '已连接 Mac mini，正在连接手机…'
+                : '正在通过局域网连接 Mac mini…'
           return
         }
         model.value = meta.model || 'Android'
@@ -226,11 +231,11 @@ export function useAndroidPreview(allowed) {
       closeSocket()
       if (enabled.value) {
         enabled.value = false
-        message.value = e.reason ? `Preview stopped (${e.reason})` : 'Connection closed'
+        message.value = e.reason ? `投屏已断开（${e.reason}）` : '投屏连接已关闭'
       }
     }
     ws.onerror = () => {
-      if (ws === socket) message.value = 'Unable to open Android live stream'
+      if (ws === socket) message.value = '无法建立安卓实时投屏连接'
     }
   }
 

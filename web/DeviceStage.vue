@@ -14,6 +14,7 @@ import {
 } from '@lucide/vue'
 import { useAndroidPreview } from './useAndroidPreview.js'
 import { useHarmonyPreview } from './useHarmonyPreview.js'
+import { verdictLabel } from './labels.js'
 
 const props = defineProps({
   simulatedDevices: { type: Array, default: () => [] },
@@ -326,7 +327,7 @@ onBeforeUnmount(() => {
                   </template>
                   <div v-else-if="row.photo" class="sim-shot-wrap">
                     <img :src="row.photo" alt="模拟执行截图" class="real-screen" />
-                    <span class="sim-badge">模拟截图 · {{ row.verdict || 'DEMO' }}</span>
+                    <span class="sim-badge">模拟截图 · {{ verdictLabel(row.verdict || 'DEMO') }}</span>
                   </div>
                   <div v-else-if="row.live" class="wall" :class="'wall-' + i">
                     <div class="signals"><Signal :size="18" /><Wifi :size="17" /><BatteryFull :size="22" /></div>
